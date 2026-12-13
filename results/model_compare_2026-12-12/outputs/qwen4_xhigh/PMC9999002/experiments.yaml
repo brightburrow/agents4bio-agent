@@ -1,0 +1,166 @@
+schema_version: '0.4'
+paper_id: PMC9999002
+models: []
+contexts:
+- context_id: ctx1
+  taxon: NCBITaxon:10090
+  anatomy:
+  - kind: anatomy
+    label: liver
+    id: UBERON:0002107
+  cell_type:
+  - kind: cell_type
+    label: hepatocyte
+    id: CL:0000182
+  model_system: animal_primary_ex_vivo
+  sex: male
+  age_or_stage: 8 weeks
+  strain_or_population: C57BL/6J
+- context_id: ctx2
+  taxon: NCBITaxon:9606
+  anatomy:
+  - kind: anatomy
+    label: liver
+    id: UBERON:0002107
+  - kind: anatomy
+    label: blood
+    id: UBERON:0000178
+  cell_type: []
+  model_system: human_in_vivo
+  sex: not_reported
+  age_or_stage: adult
+experiments:
+- experiment_id: e01
+  locator: Figure 1A
+  assay: OBI:0000070
+  design: controlled_laboratory_experiment
+  context_id: ctx1
+  reported_n: 6
+  reported_unit: independent_culture
+  data_availability:
+    kind: not_deposited
+    accession_or_file: null
+  variable:
+    action: treatment
+    entity:
+      kind: chemical
+      label: berberine
+      id: CHEBI:16118
+    dose:
+      value: 20
+      unit: umol/L
+    time:
+      value: 72
+      unit: h
+    delivery:
+      mode: in_culture
+- experiment_id: e02
+  locator: Figure 1B
+  assay: OBI:0000070
+  design: controlled_laboratory_experiment
+  context_id: ctx1
+  reported_n: 6
+  reported_unit: independent_culture
+  data_availability:
+    kind: not_deposited
+    accession_or_file: null
+  variable:
+    action: treatment
+    entity:
+      kind: chemical
+      label: berberine
+      id: CHEBI:16118
+    dose:
+      value: 20
+      unit: umol/L
+    time:
+      value: 24
+      unit: h
+    delivery:
+      mode: in_culture
+- experiment_id: e03
+  locator: Figure 1B
+  assay: OBI:0000070
+  design: controlled_laboratory_experiment
+  context_id: ctx1
+  reported_n: 6
+  reported_unit: independent_culture
+  data_availability:
+    kind: not_deposited
+    accession_or_file: null
+  variable:
+    action: treatment
+    entity:
+      kind: chemical
+      label: berberine
+      id: CHEBI:16118
+    dose:
+      value: 20
+      unit: umol/L
+    time:
+      value: 72
+      unit: h
+    delivery:
+      mode: in_culture
+- experiment_id: e04
+  locator: Figure 1C
+  assay: OBI:0000070
+  design: controlled_laboratory_experiment
+  context_id: ctx1
+  reported_n: 6
+  reported_unit: independent_culture
+  data_availability:
+    kind: not_deposited
+    accession_or_file: null
+  variable:
+    action: treatment
+    entity:
+      kind: chemical
+      label: berberine
+      id: CHEBI:16118
+    delivery:
+      mode: in_culture
+- experiment_id: e05
+  locator: Figure 1D
+  assay: OBI:0000070
+  design: controlled_laboratory_experiment
+  context_id: ctx1
+  reported_n: 6
+  reported_unit: independent_culture
+  data_availability:
+    kind: not_deposited
+    accession_or_file: null
+  variable:
+    action: treatment
+    entity:
+      kind: chemical
+      label: berberine
+      id: CHEBI:16118
+    dose:
+      value: 20
+      unit: umol/L
+    time:
+      value: 72
+      unit: h
+    delivery:
+      mode: in_culture
+- experiment_id: e06
+  locator: Figure 2A
+  assay: OBI:0000070
+  design: cross_sectional
+  context_id: ctx2
+  reported_n: 84
+  reported_unit: patient
+  data_availability:
+    kind: not_deposited
+    accession_or_file: null
+- experiment_id: e07
+  locator: Table 1
+  assay: OBI:0000070
+  design: cross_sectional
+  context_id: ctx2
+  reported_n: 84
+  reported_unit: patient
+  data_availability:
+    kind: not_deposited
+    accession_or_file: null

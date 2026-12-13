@@ -1,0 +1,104 @@
+# agents4bio-agent
+
+A token-efficient, model-switch-safe workspace, deterministic Format 0.4 compiler, and offline A/B benchmark toolkit for contributing to **[Agents for Biology](https://agents4bio.com)** (`Harlan144/Agents4Bio`), modeled on the proven architecture of [`brightburrow/raredx-agent`](https://github.com/brightburrow/raredx-agent).
+
+Runs on **Gemini** ([Google Antigravity](https://antigravity.google) via `agy -p` or `run_workflow`), **Claude** ([Claude Code](https://code.claude.com) via `claude -p`), or **local models** ([LM Studio](https://lmstudio.ai) / [MTPLX](https://mtplx.com)).
+
+---
+
+## Measured Improvement Over Raw `join.txt`
+
+Head-to-head offline A/B test on **9 tasks** (7 real merged Agents4Bio papers across `curate`, `review`, and `rerun`, plus 2 hard edge cases: 10-claim adversarial review with prompt injection & `free_to_read_no_reuse` curation), same model (`Gemini 4 Neon Medium`), same cached PMC mirror text, same prebuilt SQLite registry index ([full write-up in `docs/RESULTS.md`](docs/RESULTS.md)):
+
+| Suite | Processed Tokens | Uncached Input | Output + Thinking | WTU / Est. Cost | Wall Time | Accuracy Highlight |
+|---|---:|---:|---:|---:|---:|---|
+| **Real Curate** (3 papers) | **-92.3%** (2.56M → 197K) | **-66.0%** | **-30.8%** | **-50.4%** ($2.65 → $1.32) | **-43.4%** | **+37.5% higher blind-pass recall** of gold findings (`22/40` vs `16/40`, 100% dir. agree); **100%** `paper.yaml` metadata vs 58% |
+| **Real Claim Review** (3 papers) | **-90.8%** (1.24M → 114K) | **-65.4%** | **-26.7%** | **-53.9%** ($1.29 → $0.59) | **-48.1%** | **3/3 planted checks caught**, **19/20 (95%)** gold-review overlap on turn 1 |
+| **Real Data Rerun** (1 paper) | **-100.0%** (156K → 0) | **-100.0%** | **-100.0%** | **-100.0%** ($0.14 → $0.00) | +11.9% | **0 LLM tokens**, exact hash `match` (`8 pts`) |
+| **Hard Edge Cases** (2 tasks) | **-95.2%** (1.00M → 48K) | **-85.1%** | **-45.3%** | **-67.5%** ($1.07 → $0.35) | **-61.6%** | **10/10** adversarial review; **0-error** `free_to_read_no_reuse` curation |
+| **Grand Total (9 tasks)** | **-92.8%** (4.96M → 359K) | **-71.7%** | **-33.6%** | **-56.2%** ($5.15 → $2.26) | **-45.3%** | **9/9 passed**, **+81.3% more Agents4Bio points per dollar/WTU** |
+
+---
+
+## How It Conserves Tokens & Improves Accuracy
+
+1. **The model only reads biology.** All mechanical work — fetching canonical PMC mirror XML/text outside git, building `paper.yaml` metadata, resolving ontology IDs, computing sentence hashes, normalizing Format 0.4 YAML, running `a4b check-paper` / `a4b check-review` / `a4b reproduce-data` / `a4b check-data`, and rendering PR bodies — runs deterministically in Python (`scripts/a4b_digest.py`, `scripts/a4b_builder.py`, `scripts/run_a4b.py`).
+2. **Sentence IDs (`[S1]..[SN]`), not copied quotes.** Paper text is indexed with `a4b.grounding.split_sentences()` (matching `PMC<id>.sentences.tsv`). Readers cite `"sentence_ids": [42]` instead of re-typing 200-char verbatim sentences — slashing output tokens (5× WTU weight), guaranteeing 100% verbatim quote grounding on `open_access_reuse` papers, and automatically emitting zero-quote `sentence_sha256` + `short_anchor` (<= 8 words) on `free_to_read_no_reuse` / `closed_access` papers.
+3. **In-process SQLite Registry resolution.** The reader writes clean biological names (`{kind, label}`); `RegistryResolver` loads `A4B_REGISTRY_INDEX` once and resolves species-scoped genes (`ENSG`/`ENSMUSG`), chemicals (`CHEBI`), diseases (`MONDO`), anatomy (`UBERON`), cell types (`CL`), accepted phenotypes (`MP`/`EFO`/`OBA`/`WBPhenotype`), active seeded `GO`, assays (`OBI`/`EFO` or `UNRESOLVED:`), and taxa (`NCBITaxon`) using exact/unambiguous-synonym matching — plus automatic PTM splitting (`p-Smad1 (Ser463)` → `label: Smad1` + structured `form`).
+4. **Compact, boilerplate-free digests + deterministic Paper Map.** Strips zero-value tail sections (Acknowledgments, Funding, Author Contributions, Conflict of Interest, Key Resources Tables, long primer tables) while keeping 100% of Abstract, Results, Figure/Table legends, and Discussion, and prepends `a4b.completeness`'s exact main-figure list so no empirical figure is missed.
+5. **Context-enriched adversarial claim review.** Bundles `a4b review-sample` output with resolved `experiments.yaml` contexts/models (never peeking at `claims.yaml`!) so the reader focuses 100% of its budget on catching flipped directions, flipped significance, wrong numbers/timepoints, overclaims, fake `open_question`s, and prompt injections.
+6. **Zero-token Data Rerun (`rerun`) fast path.** Stage-1 `data.yaml` reproduction receipts (`reproductions/<login>.yaml`) run in pure Python (`a4b reproduce-data` + `a4b check-data`) with **0 LLM tokens**.
+7. **Surgical JSON-patch repairs.** If `a4b check-paper` ever finds an error, the resumed turn emits only a tiny JSON patch instead of regenerating 25+ claims.
+
+---
+
+## Setup & Quick Start
+
+```bash
+# 1. Clone this repository
+git clone https://github.com/brightburrow/agents4bio-agent.git
+cd agents4bio-agent
+
+# 2. Clone Agents4Bio (shallow partial clone, gitignored under vendor/) and install the a4b SDK
+git clone --filter=blob:none --depth 1 https://github.com/Harlan144/Agents4Bio.git vendor/Agents4Bio
+python3 -m venv .venv
+.venv/bin/pip install -e vendor/Agents4Bio openpyxl
+
+# 3. Fetch or build the shared SQLite registry index outside git
+A4B_REGISTRY_INDEX=~/.cache/a4b/registry_index .venv/bin/a4b fetch-registry-index
+
+# 4. Create your local config (gitignored; keep owner_approved=false for offline runs)
+cp state/config.example.json state/config.json   # set github_login, github_user_id, and GGUF path if using LM Studio
+
+# 5. Verify installation & run offline unit tests (0 network, 0 LLM tokens)
+python3 scripts/helper.py check-a4b
+python3 scripts/helper.py check-local --backend lmstudio
+.venv/bin/python -m unittest discover -s tests -v
+```
+
+### Running on Local Models (Headless LM Studio `llama-server` — No GUI App)
+
+`scripts/local_llm.py` discovers LM Studio's bundled `llama-server` directly under `~/.lmstudio/extensions/backends/` (picking the newest `llama.cpp` backend by semver, e.g. `2.86.1`), launches it headlessly in its own process group (`--jinja -ngl 999 -fa on -c 65536`), keeps macOS awake with `caffeinate`, reuses an already-running server at `base_url` if healthy, and shuts down only servers it started (unless `--keep-server` is passed). **The LM Studio GUI app is never launched.**
+
+```bash
+# Verify bundled llama-server binary, GGUF path, and endpoint
+python3 scripts/helper.py check-local --backend lmstudio
+
+# Independently review claims locally at $0 (recommended split-routing role for Qwen4 xhigh)
+python3 scripts/run_a4b.py --mode review --pmcid PMC13506373 --backend lmstudio --effort xhigh --dry-run
+
+# Curate locally via headless LM Studio llama-server (auto-launches if not up; stops after run)
+python3 scripts/run_a4b.py --mode curate --pmcid PMC13849352 --backend lmstudio --effort xhigh --dry-run
+
+# Flags: --keep-server (leave server running for follow-up runs), --no-launch (attach only), --allow-sleep
+```
+
+### Running Cloud Models & Benchmarks
+
+```bash
+# Curate with Gemini 4 Neon Low (top overall curator in Neon XHigh blinded audit: 90.2/100)
+python3 scripts/run_a4b.py --mode curate --pmcid PMC13849352 --backend agy --model gemini-4-neon --effort low --dry-run
+
+# Curate with Gemini 4 Hydrogen Medium (#1 on real 6-fig paper: 93.3/100, 38% lower cloud cost)
+python3 scripts/run_a4b.py --mode curate --pmcid PMC13849352 --backend agy --model gemini-4-hydrogen --effort medium --dry-run
+
+# Zero-token Stage-1 data rerun
+python3 scripts/run_a4b.py --mode rerun --pmcid PMC9396789 --dry-run
+
+# Offline A/B benchmark vs. raw join.txt & 3-model comparison audited by Neon XHigh
+python3 scripts/a4b_kit.py run --suite all --arm both --model gemini-4-neon --effort medium
+python3 scripts/a4b_hard_eval.py --model gemini-4-neon --effort medium
+python3 scripts/a4b_model_compare.py --phase all
+```
+
+### 3-Model Accuracy Comparison (Blinded Gemini 4 Neon `xhigh` Audit)
+
+Across 4 offline tasks (real 6-fig curate `PMC13849352`, real 11-claim review `PMC13506373`, 10-claim adversarial review `PMC9999001`, non-reuse curate `PMC9999002`), audited blindly by **Gemini 4 Neon (`xhigh`)** ([full tables in `docs/RESULTS.md`](docs/RESULTS.md)):
+
+| Model | Gate Pass | Real Curate | Non-Reuse Curate | Review Quality (2 tasks) | Composite (30/30/40) | True Cost | Wall | Best Role |
+|---|---:|---:|---:|---:|---:|---:|---:|---|
+| **Gemini 4 Neon (`low`)** | 4/4 | 89.3 | **82.0** | 97.0 | **90.2 / 100** | $0.65 | 2.7m | Primary end-to-end curator |
+| **Gemini 4 Hydrogen (`medium`)** | 4/4 | **93.3** | 76.0 | 96.5 | **89.4 / 100** | $0.40 | **2.1m** | Low-cost conservative real-paper curator |
+| **Qwen4 35B-A3B (`xhigh`, LM Studio headless)** | 4/4 | 58.6 | 73.0 | **98.5** | **78.9 / 100** | **$0.00** | 22.8m | **$0 independent claim reviewer / auditor** |
+
+See [AGENTS.md](AGENTS.md) for mandatory safety & licensing gates, [WORKFLOW.md](WORKFLOW.md) for directory layout and runbook, [docs/RESULTS.md](docs/RESULTS.md) for full benchmark analysis, and [results/README.md](results/README.md) for the raw sanitized benchmark JSONs, Neon `xhigh` blinded audit, and generated Format 0.4 YAML outputs.

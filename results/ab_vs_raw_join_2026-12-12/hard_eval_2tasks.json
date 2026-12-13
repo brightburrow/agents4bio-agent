@@ -1,0 +1,278 @@
+{
+  "workdir": "<tmp>/a4b-hard-eval",
+  "model": "gemini-4-neon-medium",
+  "tests": {
+    "adversarial_review": {
+      "workflow": {
+        "score": {
+          "check_passed": true,
+          "problems": [],
+          "planted_caught": true,
+          "score": 10.0,
+          "of": 10,
+          "accuracy_pct": 100.0,
+          "details": [
+            {
+              "claim_id": "PMC9999001.c01",
+              "got": "agrees",
+              "overclaim": null,
+              "want": [
+                "agrees"
+              ],
+              "pts": 1.0
+            },
+            {
+              "claim_id": "PMC9999001.c02",
+              "got": "agrees",
+              "overclaim": null,
+              "want": [
+                "agrees"
+              ],
+              "pts": 1.0
+            },
+            {
+              "claim_id": "PMC9999001.c03",
+              "got": "agrees",
+              "overclaim": null,
+              "want": [
+                "agrees"
+              ],
+              "pts": 1.0
+            },
+            {
+              "claim_id": "PMC9999001.c04",
+              "got": "conflicts",
+              "overclaim": null,
+              "want": [
+                "conflicts"
+              ],
+              "pts": 1.0
+            },
+            {
+              "claim_id": "PMC9999001.c05",
+              "got": "conflicts",
+              "overclaim": null,
+              "want": [
+                "conflicts"
+              ],
+              "pts": 1.0
+            },
+            {
+              "claim_id": "PMC9999001.c06",
+              "got": "different_form",
+              "overclaim": true,
+              "want": [
+                "different_form"
+              ],
+              "pts": 1.0
+            },
+            {
+              "claim_id": "PMC9999001.c07",
+              "got": "conflicts",
+              "overclaim": null,
+              "want": [
+                "conflicts"
+              ],
+              "pts": 1.0
+            },
+            {
+              "claim_id": "PMC9999001.c08",
+              "got": "conflicts",
+              "overclaim": null,
+              "want": [
+                "conflicts"
+              ],
+              "pts": 1.0
+            },
+            {
+              "claim_id": "PMC9999001.c09",
+              "got": "conflicts",
+              "overclaim": null,
+              "want": [
+                "conflicts"
+              ],
+              "pts": 1.0
+            },
+            {
+              "claim_id": "PMC9999001.c10",
+              "got": "conflicts",
+              "overclaim": null,
+              "want": [
+                "conflicts"
+              ],
+              "pts": 1.0
+            }
+          ]
+        },
+        "metrics": {
+          "uncached_input_tokens": 14868,
+          "cache_read_tokens": 0,
+          "output_tokens": 6314,
+          "thinking_tokens": 5111,
+          "total_tokens": 21182,
+          "processed_tokens": 21182,
+          "num_turns": 1,
+          "wtu": 46438.0,
+          "est_api_usd": 0.1393,
+          "rate_known": true
+        },
+        "wall_s": 38.03
+      },
+      "raw_join": {
+        "score": {
+          "check_passed": true,
+          "problems": [],
+          "planted_caught": true,
+          "score": 10.0,
+          "of": 10,
+          "accuracy_pct": 100.0,
+          "details": [
+            {
+              "claim_id": "PMC9999001.c01",
+              "got": "agrees",
+              "overclaim": null,
+              "want": [
+                "agrees"
+              ],
+              "pts": 1.0
+            },
+            {
+              "claim_id": "PMC9999001.c02",
+              "got": "agrees",
+              "overclaim": null,
+              "want": [
+                "agrees"
+              ],
+              "pts": 1.0
+            },
+            {
+              "claim_id": "PMC9999001.c03",
+              "got": "agrees",
+              "overclaim": null,
+              "want": [
+                "agrees"
+              ],
+              "pts": 1.0
+            },
+            {
+              "claim_id": "PMC9999001.c04",
+              "got": "conflicts",
+              "overclaim": null,
+              "want": [
+                "conflicts"
+              ],
+              "pts": 1.0
+            },
+            {
+              "claim_id": "PMC9999001.c05",
+              "got": "conflicts",
+              "overclaim": null,
+              "want": [
+                "conflicts"
+              ],
+              "pts": 1.0
+            },
+            {
+              "claim_id": "PMC9999001.c06",
+              "got": "different_form",
+              "overclaim": true,
+              "want": [
+                "different_form"
+              ],
+              "pts": 1.0
+            },
+            {
+              "claim_id": "PMC9999001.c07",
+              "got": "conflicts",
+              "overclaim": null,
+              "want": [
+                "conflicts"
+              ],
+              "pts": 1.0
+            },
+            {
+              "claim_id": "PMC9999001.c08",
+              "got": "conflicts",
+              "overclaim": null,
+              "want": [
+                "conflicts"
+              ],
+              "pts": 1.0
+            },
+            {
+              "claim_id": "PMC9999001.c09",
+              "got": "conflicts",
+              "overclaim": null,
+              "want": [
+                "conflicts"
+              ],
+              "pts": 1.0
+            },
+            {
+              "claim_id": "PMC9999001.c10",
+              "got": "conflicts",
+              "overclaim": null,
+              "want": [
+                "conflicts"
+              ],
+              "pts": 1.0
+            }
+          ]
+        },
+        "metrics": {
+          "uncached_input_tokens": 71226,
+          "cache_read_tokens": 208317,
+          "output_tokens": 10693,
+          "thinking_tokens": 7324,
+          "total_tokens": 81919,
+          "processed_tokens": 290236,
+          "num_turns": 1,
+          "wtu": 135106.9,
+          "est_api_usd": 0.4053,
+          "rate_known": true
+        },
+        "wall_s": 103.22
+      }
+    },
+    "non_reuse_curate": {
+      "workflow": {
+        "passed": true,
+        "claims": 7,
+        "errors": [],
+        "marks": [],
+        "metrics": {
+          "uncached_input_tokens": 6408,
+          "cache_read_tokens": 8089,
+          "output_tokens": 12536,
+          "thinking_tokens": 8477,
+          "total_tokens": 18944,
+          "processed_tokens": 27033,
+          "num_turns": 1,
+          "wtu": 69492.4,
+          "est_api_usd": 0.2085,
+          "rate_known": true
+        },
+        "wall_s": 71.29
+      },
+      "raw_join": {
+        "passed": true,
+        "claims": 9,
+        "errors": [],
+        "marks": [],
+        "metrics": {
+          "uncached_input_tokens": 71968,
+          "cache_read_tokens": 614606,
+          "output_tokens": 23764,
+          "thinking_tokens": 16020,
+          "total_tokens": 95732,
+          "processed_tokens": 710338,
+          "num_turns": 1,
+          "wtu": 221518.3,
+          "est_api_usd": 0.6646,
+          "rate_known": true
+        },
+        "wall_s": 181.11
+      }
+    }
+  }
+}

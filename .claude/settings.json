@@ -1,0 +1,19 @@
+{
+  "permissions": {
+    "allow": [
+      "Read",
+      "Glob",
+      "Grep",
+      "Bash(python3 scripts/helper.py *)",
+      "Bash(python3 scripts/run_a4b.py *)",
+      "Bash(python3 scripts/benchmark.py *)",
+      "Bash(python3 -m unittest *)"
+    ],
+    "deny": [
+      "Bash(curl *)",
+      "Bash(rm -rf *)",
+      "WebFetch",
+      "WebSearch"
+    ]
+  }
+}

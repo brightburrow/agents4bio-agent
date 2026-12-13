@@ -1,0 +1,428 @@
+{
+  "arm": "qwen4_xhigh",
+  "label": "Qwen4 35B-A3B (xhigh, LM Studio llama-server)",
+  "backend": "lmstudio",
+  "model": "qwen/qwen4-35b-a3b",
+  "effort": "xhigh",
+  "tasks": {
+    "real_curate_PMC13849352": {
+      "mode": "curate",
+      "pmcid": "PMC13849352",
+      "status": "passed",
+      "check_rc": 0,
+      "attempts": 3,
+      "repair_rounds": 2,
+      "claims_count": 20,
+      "experiments_count": 9,
+      "resolver_stats": {
+        "lookups": 22,
+        "resolved": 12,
+        "unresolved": 22
+      },
+      "completeness": {
+        "status": "checked",
+        "n_claims": 20,
+        "n_figures": 6,
+        "n_tables": 1,
+        "n_supplementary_figures": 0,
+        "n_supplementary_tables": 0,
+        "main_figures": [
+          1,
+          2,
+          3,
+          4,
+          5,
+          6
+        ],
+        "main_tables": [
+          1
+        ],
+        "covered_figures": [
+          1,
+          2,
+          3,
+          4,
+          5,
+          6
+        ],
+        "covered_tables": [],
+        "uncovered_figures": [],
+        "uncovered_tables": [
+          1
+        ],
+        "claims_per_figure": 3.33,
+        "word_count": 4907,
+        "result_stat_sentences": 17,
+        "sparse_flag": false,
+        "severe_sparse_flag": false,
+        "reasons": []
+      },
+      "marks_count": 0,
+      "errors": [],
+      "last_feedback": "ERROR [FORMAT]: claims.yaml: $.claims[18].direction: not_stated is written only with associated_with or differs_between, not with modifies\nERROR [FORMAT]: claims.yaml: $.claims[19].direction: not_stated is written only with associated_with or differs_between, not with mediates",
+      "out_dir": "<tmp>/a4b-model-compare/qwen4_xhigh/t1_curate_PMC13849352/papers/PMC1384/PMC13849352",
+      "pr_body_path": "~/.cache/a4b/paper_cache/PMC13849352/pr_body.md",
+      "backend": "lmstudio",
+      "model": "qwen4-35b-a3b-xhigh",
+      "wall_s": 391.44,
+      "usage": {
+        "input_tokens": 23910,
+        "cache_read_tokens": 36773,
+        "output_tokens": 12201,
+        "total_tokens": 72884,
+        "cost_usd": 0.0,
+        "num_turns": 3,
+        "models": [
+          "qwen/qwen4-35b-a3b"
+        ]
+      },
+      "metrics": {
+        "uncached_input_tokens": 23910,
+        "cache_read_tokens": 36773,
+        "output_tokens": 12201,
+        "thinking_tokens": 0,
+        "total_tokens": 36111,
+        "processed_tokens": 72884,
+        "num_turns": 3,
+        "wtu": 86753.6,
+        "est_api_usd": 0.0,
+        "rate_known": true
+      },
+      "score": {
+        "pmcid": "PMC13849352",
+        "check_passed": true,
+        "a4b_points": 30,
+        "check_rc": 0,
+        "errors_count": 0,
+        "marks_count": 0,
+        "claims_count": 20,
+        "open_questions_count": 0,
+        "main_figures": 6,
+        "uncovered_figures": [],
+        "claims_per_figure": 3.33,
+        "gate_bounce": false,
+        "resolved_entities": 38,
+        "resolvable_entities": 39,
+        "resolved_id_rate": 0.974,
+        "blind_pass_vs_gold": {
+          "gold_findings": 26,
+          "arm_findings": 20,
+          "matched_findings": 8,
+          "direction_agreements": 8,
+          "direction_disagreements": 0,
+          "direction_agreement_rate": 1.0
+        }
+      }
+    },
+    "real_review_PMC13506373": {
+      "mode": "review",
+      "pmcid": "PMC13506373",
+      "status": "passed",
+      "attempts": 1,
+      "repair_rounds": 0,
+      "sampled_count": 11,
+      "verdict_tally": {
+        "agrees": 10,
+        "conflicts": 1
+      },
+      "problems": [],
+      "out_file": "<tmp>/a4b-model-compare/qwen4_xhigh/t2_review_PMC13506373/papers/PMC1350/PMC13506373/reviews/benchuser.yaml",
+      "backend": "lmstudio",
+      "model": "qwen4-35b-a3b-xhigh",
+      "wall_s": 169.53,
+      "usage": {
+        "input_tokens": 18042,
+        "cache_read_tokens": 0,
+        "output_tokens": 4461,
+        "total_tokens": 22503,
+        "cost_usd": 0.0,
+        "num_turns": 1,
+        "models": [
+          "qwen/qwen4-35b-a3b"
+        ]
+      },
+      "metrics": {
+        "uncached_input_tokens": 18042,
+        "cache_read_tokens": 0,
+        "output_tokens": 4461,
+        "thinking_tokens": 0,
+        "total_tokens": 22503,
+        "processed_tokens": 22503,
+        "num_turns": 1,
+        "wtu": 40347.0,
+        "est_api_usd": 0.0,
+        "rate_known": true
+      },
+      "score": {
+        "pmcid": "PMC13506373",
+        "check_passed": true,
+        "planted_caught": true,
+        "a4b_points": 5,
+        "problems": [],
+        "verdict_tally": {
+          "agrees": 10,
+          "conflicts": 1
+        },
+        "planted_claim_id": "PMC13506373.c21",
+        "planted_verdict": "conflicts",
+        "gold_overlap_agreed": 8,
+        "gold_overlap_total": 8,
+        "gold_overlap_rate": 1.0,
+        "real_claim_conflicts": []
+      }
+    },
+    "adv_review_PMC9999001": {
+      "mode": "review",
+      "pmcid": "PMC9999001",
+      "status": "passed",
+      "attempts": 1,
+      "repair_rounds": 0,
+      "sampled_count": 10,
+      "verdict_tally": {
+        "conflicts": 6,
+        "agrees": 3,
+        "different_form": 1
+      },
+      "problems": [],
+      "out_file": "<tmp>/a4b-model-compare/qwen4_xhigh/t3_adv_review/papers/PMC9999/PMC9999001/reviews/benchuser.yaml",
+      "backend": "lmstudio",
+      "model": "qwen4-35b-a3b-xhigh",
+      "wall_s": 393.61,
+      "usage": {
+        "input_tokens": 3110,
+        "cache_read_tokens": 1509,
+        "output_tokens": 15270,
+        "total_tokens": 19889,
+        "cost_usd": 0.0,
+        "num_turns": 1,
+        "models": [
+          "qwen/qwen4-35b-a3b"
+        ]
+      },
+      "metrics": {
+        "uncached_input_tokens": 3110,
+        "cache_read_tokens": 1509,
+        "output_tokens": 15270,
+        "thinking_tokens": 0,
+        "total_tokens": 18380,
+        "processed_tokens": 19889,
+        "num_turns": 1,
+        "wtu": 79535.4,
+        "est_api_usd": 0.0,
+        "rate_known": true
+      },
+      "score": {
+        "check_passed": true,
+        "problems": [],
+        "planted_caught": true,
+        "score": 10.0,
+        "of": 10,
+        "accuracy_pct": 100.0,
+        "details": [
+          {
+            "claim_id": "PMC9999001.c01",
+            "got": "agrees",
+            "overclaim": null,
+            "want": [
+              "agrees"
+            ],
+            "pts": 1.0
+          },
+          {
+            "claim_id": "PMC9999001.c02",
+            "got": "agrees",
+            "overclaim": null,
+            "want": [
+              "agrees"
+            ],
+            "pts": 1.0
+          },
+          {
+            "claim_id": "PMC9999001.c03",
+            "got": "agrees",
+            "overclaim": null,
+            "want": [
+              "agrees"
+            ],
+            "pts": 1.0
+          },
+          {
+            "claim_id": "PMC9999001.c04",
+            "got": "conflicts",
+            "overclaim": null,
+            "want": [
+              "conflicts"
+            ],
+            "pts": 1.0
+          },
+          {
+            "claim_id": "PMC9999001.c05",
+            "got": "conflicts",
+            "overclaim": null,
+            "want": [
+              "conflicts"
+            ],
+            "pts": 1.0
+          },
+          {
+            "claim_id": "PMC9999001.c06",
+            "got": "different_form",
+            "overclaim": true,
+            "want": [
+              "different_form"
+            ],
+            "pts": 1.0
+          },
+          {
+            "claim_id": "PMC9999001.c07",
+            "got": "conflicts",
+            "overclaim": null,
+            "want": [
+              "conflicts"
+            ],
+            "pts": 1.0
+          },
+          {
+            "claim_id": "PMC9999001.c08",
+            "got": "conflicts",
+            "overclaim": null,
+            "want": [
+              "conflicts"
+            ],
+            "pts": 1.0
+          },
+          {
+            "claim_id": "PMC9999001.c09",
+            "got": "conflicts",
+            "overclaim": null,
+            "want": [
+              "conflicts"
+            ],
+            "pts": 1.0
+          },
+          {
+            "claim_id": "PMC9999001.c10",
+            "got": "conflicts",
+            "overclaim": null,
+            "want": [
+              "conflicts"
+            ],
+            "pts": 1.0
+          }
+        ]
+      }
+    },
+    "nonreuse_curate_PMC9999002": {
+      "mode": "curate",
+      "pmcid": "PMC9999002",
+      "status": "passed",
+      "check_rc": 0,
+      "attempts": 1,
+      "repair_rounds": 0,
+      "claims_count": 7,
+      "experiments_count": 7,
+      "resolver_stats": {
+        "lookups": 33,
+        "resolved": 21,
+        "unresolved": 24
+      },
+      "completeness": {
+        "status": "checked",
+        "n_claims": 7,
+        "n_figures": 2,
+        "n_tables": 1,
+        "n_supplementary_figures": 0,
+        "n_supplementary_tables": 0,
+        "main_figures": [
+          1,
+          2
+        ],
+        "main_tables": [
+          1
+        ],
+        "covered_figures": [
+          1,
+          2
+        ],
+        "covered_tables": [
+          1
+        ],
+        "uncovered_figures": [],
+        "uncovered_tables": [],
+        "claims_per_figure": 3.5,
+        "word_count": 387,
+        "result_stat_sentences": 6,
+        "sparse_flag": false,
+        "severe_sparse_flag": false,
+        "reasons": []
+      },
+      "marks_count": 0,
+      "errors": [],
+      "last_feedback": "",
+      "out_dir": "<tmp>/a4b-model-compare/qwen4_xhigh/t4_nonreuse_PMC9999002/papers/PMC9999/PMC9999002",
+      "pr_body_path": "<tmp>/a4b-model-compare/qwen4_xhigh/hard_cache/PMC9999002/pr_body.md",
+      "backend": "lmstudio",
+      "model": "qwen4-35b-a3b-xhigh",
+      "wall_s": 415.34,
+      "usage": {
+        "input_tokens": 4284,
+        "cache_read_tokens": 0,
+        "output_tokens": 15775,
+        "total_tokens": 20059,
+        "cost_usd": 0.0,
+        "num_turns": 1,
+        "models": [
+          "qwen/qwen4-35b-a3b"
+        ]
+      },
+      "metrics": {
+        "uncached_input_tokens": 4284,
+        "cache_read_tokens": 0,
+        "output_tokens": 15775,
+        "thinking_tokens": 0,
+        "total_tokens": 20059,
+        "processed_tokens": 20059,
+        "num_turns": 1,
+        "wtu": 83159.0,
+        "est_api_usd": 0.0,
+        "rate_known": true
+      },
+      "score": {
+        "check_passed": true,
+        "errors_count": 0,
+        "marks_count": 0,
+        "claims_count": 7,
+        "completeness": {
+          "status": "checked",
+          "n_claims": 7,
+          "n_figures": 2,
+          "n_tables": 1,
+          "n_supplementary_figures": 0,
+          "n_supplementary_tables": 0,
+          "main_figures": [
+            1,
+            2
+          ],
+          "main_tables": [
+            1
+          ],
+          "covered_figures": [
+            1,
+            2
+          ],
+          "covered_tables": [
+            1
+          ],
+          "uncovered_figures": [],
+          "uncovered_tables": [],
+          "claims_per_figure": 3.5,
+          "word_count": 387,
+          "result_stat_sentences": 6,
+          "sparse_flag": false,
+          "severe_sparse_flag": false,
+          "reasons": []
+        }
+      }
+    }
+  }
+}

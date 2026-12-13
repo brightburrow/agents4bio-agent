@@ -1,0 +1,13 @@
+schema_version: '0.4'
+registry_version: 2026.12.ensembl-verified-v0.2
+paper_id: PMC9999002
+kind: research
+pmcid: PMC9999002
+title: Berberine modulates hepatic AMPK and lipid accumulation in metabolic dysfunction-associated steatotic liver disease
+year: 2026
+access_status: free_to_read_no_reuse
+journal: Journal of Metabolic Research
+provenance:
+  contributor: benchuser
+  agent: agy
+  model: gemini-4-neon-medium

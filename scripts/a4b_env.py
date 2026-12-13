@@ -1,0 +1,192 @@
+#!/usr/bin/env python3
+"""Environment, paths, config, and upstream pin resolution for agents4bio-agent.
+
+Ensures the Agents4Bio SDK (`a4b`), shared registry SQLite index (`A4B_REGISTRY_INDEX`), and
+external paper/figure caches live strictly outside any git working tree, matching `join.txt`.
+"""
+
+from __future__ import annotations
+
+import json
+import os
+from pathlib import Path
+import subprocess
+import sys
+from typing import Any
+
+WORKSPACE = Path(__file__).resolve().parent.parent
+SCRIPTS_DIR = WORKSPACE / "scripts"
+STATE_DIR = WORKSPACE / "state"
+CONFIG_PATH = STATE_DIR / "config.json"
+EXAMPLE_CONFIG_PATH = STATE_DIR / "config.example.json"
+RUN_LOG_PATH = STATE_DIR / "run_log.jsonl"
+UPSTREAM_PIN_PATH = SCRIPTS_DIR / "upstream_pin.json"
+RUBRICS_DIR = WORKSPACE / ".agents" / "skills" / "agents4bio-worker" / "references"
+
+
+def load_config(path: str | Path | None = None) -> dict[str, Any]:
+    p = Path(path) if path else CONFIG_PATH
+    if p.is_file():
+        return json.loads(p.read_text(encoding="utf-8"))
+    if EXAMPLE_CONFIG_PATH.is_file():
+        return json.loads(EXAMPLE_CONFIG_PATH.read_text(encoding="utf-8"))
+    return {}
+
+
+def resolve_repo_dir(cfg: dict[str, Any] | None = None) -> Path:
+    cfg = cfg if cfg is not None else load_config()
+    raw = os.environ.get("A4B_REPO_DIR") or cfg.get("a4b_repo_dir") or "vendor/Agents4Bio"
+    p = Path(os.path.expanduser(str(raw)))
+    if not p.is_absolute():
+        p = (WORKSPACE / p).resolve()
+    return p
+
+
+def resolve_venv_python(cfg: dict[str, Any] | None = None) -> Path:
+    cfg = cfg if cfg is not None else load_config()
+    raw = os.environ.get("A4B_VENV_PYTHON") or cfg.get("a4b_venv_python") or ".venv/bin/python"
+    p = Path(os.path.expanduser(str(raw)))
+    if not p.is_absolute():
+        p = Path(os.path.abspath(WORKSPACE / p))
+    if p.is_file():
+        return p
+    return Path(sys.executable)
+
+
+def resolve_a4b_bin(cfg: dict[str, Any] | None = None) -> Path:
+    py = resolve_venv_python(cfg)
+    cand = py.parent / "a4b"
+    if cand.is_file():
+        return cand
+    return Path("a4b")
+
+
+def resolve_registry_index_dir(cfg: dict[str, Any] | None = None) -> Path:
+    cfg = cfg if cfg is not None else load_config()
+    raw = os.environ.get("A4B_REGISTRY_INDEX") or cfg.get("registry_index_dir") or "~/.cache/a4b/registry_index"
+    p = Path(os.path.expanduser(str(raw))).resolve()
+    p.mkdir(parents=True, exist_ok=True)
+    return p
+
+
+def resolve_external_cache_dir(cfg: dict[str, Any] | None = None) -> Path:
+    cfg = cfg if cfg is not None else load_config()
+    raw = os.environ.get("A4B_EXTERNAL_CACHE") or cfg.get("external_cache_dir") or "~/.cache/a4b/paper_cache"
+    p = Path(os.path.expanduser(str(raw))).resolve()
+    p.mkdir(parents=True, exist_ok=True)
+    return p
+
+
+def ensure_a4b_importable(cfg: dict[str, Any] | None = None) -> Path:
+    """Add Agents4Bio's src/ to sys.path and set A4B_REGISTRY_INDEX so in-process imports work."""
+    repo = resolve_repo_dir(cfg)
+    src = repo / "src"
+    if src.is_dir() and str(src) not in sys.path:
+        sys.path.insert(0, str(src))
+    reg_dir = resolve_registry_index_dir(cfg)
+    os.environ.setdefault("A4B_REGISTRY_INDEX", str(reg_dir))
+    return repo
+
+
+def reexec_in_venv_if_needed() -> None:
+    """If yaml/jsonschema are unavailable in the current interpreter, re-exec under .venv/bin/python."""
+    try:
+        import jsonschema  # noqa: F401
+        import yaml  # noqa: F401
+        return
+    except ImportError:
+        py = resolve_venv_python()
+        if py.is_file() and Path(sys.executable).resolve() != py.resolve():
+            os.execv(str(py), [str(py), *sys.argv])
+
+
+def a4b_subprocess_env(cfg: dict[str, Any] | None = None, text_cache: Path | None = None) -> dict[str, str]:
+    env = dict(os.environ)
+    reg_dir = resolve_registry_index_dir(cfg)
+    env["A4B_REGISTRY_INDEX"] = str(reg_dir)
+    if text_cache is not None:
+        env["A4B_TEXT_CACHE"] = str(text_cache)
+    else:
+        tc = resolve_external_cache_dir(cfg) / "text_cache"
+        tc.mkdir(parents=True, exist_ok=True)
+        env["A4B_TEXT_CACHE"] = str(tc)
+    venv_bin = str(resolve_venv_python(cfg).parent)
+    env["PATH"] = venv_bin + os.pathsep + env.get("PATH", "")
+    return env
+
+
+def read_registry_version(repo_dir: Path) -> str:
+    seed = repo_dir / "registry" / "seed_terms.yaml"
+    if not seed.is_file():
+        return ""
+    first = seed.read_text(encoding="utf-8").splitlines()[0].strip()
+    if ":" in first:
+        return first.split(":", 1)[1].strip().strip("'\"")
+    return first
+
+
+def get_playbook_provenance(mode: str, cfg: dict[str, Any] | None = None) -> dict[str, Any]:
+    repo = resolve_repo_dir(cfg)
+    a4b_bin = resolve_a4b_bin(cfg)
+    proc = subprocess.run(
+        [str(a4b_bin), "playbook", mode, "--json"],
+        cwd=str(repo),
+        env=a4b_subprocess_env(cfg),
+        capture_output=True,
+        text=True,
+        timeout=30,
+    )
+    if proc.returncode != 0:
+        return {"error": (proc.stderr or proc.stdout).strip(), "formatted": ""}
+    try:
+        return json.loads(proc.stdout)
+    except ValueError:
+        return {"error": "invalid json from a4b playbook", "formatted": ""}
+
+
+def check_upstream_pin(cfg: dict[str, Any] | None = None) -> dict[str, Any]:
+    """Compare installed a4b version, registry_version, and playbook commits against scripts/upstream_pin.json."""
+    pin = json.loads(UPSTREAM_PIN_PATH.read_text(encoding="utf-8")) if UPSTREAM_PIN_PATH.is_file() else {}
+    repo = resolve_repo_dir(cfg)
+    reg_idx = resolve_registry_index_dir(cfg) / "registry_v1.sqlite"
+    cur_reg_ver = read_registry_version(repo)
+    playbooks_cur: dict[str, str] = {}
+    sdk_ver = ""
+    diffs: list[str] = []
+
+    if not repo.is_dir():
+        return {"ok": False, "status": "MISSING_REPO", "repo": str(repo), "diffs": [f"Missing Agents4Bio clone at {repo}"]}
+
+    for mode in ("curate", "review", "rerun"):
+        info = get_playbook_provenance(mode, cfg)
+        if info.get("error"):
+            diffs.append(f"playbook {mode} error: {info['error']}")
+            continue
+        sdk_ver = sdk_ver or str(info.get("a4b_version") or "")
+        commit = str(info.get("commit") or "")
+        playbooks_cur[mode] = commit
+        pinned_c = (pin.get("playbooks") or {}).get(mode)
+        if pinned_c and commit and commit != pinned_c:
+            diffs.append(f"playbook {mode} commit changed: pinned={pinned_c[:10]} current={commit[:10]}")
+
+    if pin.get("a4b_version") and sdk_ver and sdk_ver != pin["a4b_version"]:
+        diffs.append(f"a4b version changed: pinned={pin['a4b_version']} current={sdk_ver}")
+    if pin.get("registry_version") and cur_reg_ver and cur_reg_ver != pin["registry_version"]:
+        diffs.append(f"registry_version changed: pinned={pin['registry_version']} current={cur_reg_ver}")
+
+    return {
+        "ok": len(diffs) == 0,
+        "status": "OK" if not diffs else "UPSTREAM_CHANGED",
+        "repo": str(repo),
+        "a4b_version": sdk_ver,
+        "registry_version": cur_reg_ver,
+        "registry_index_ready": reg_idx.is_file(),
+        "registry_index_path": str(reg_idx),
+        "playbooks": playbooks_cur,
+        "diffs": diffs,
+    }
+
+
+def load_rubric(kind: str) -> str:
+    name = "curate-rubric.md" if kind == "curate" else "review-rubric.md"
+    return (RUBRICS_DIR / name).read_text(encoding="utf-8").strip()

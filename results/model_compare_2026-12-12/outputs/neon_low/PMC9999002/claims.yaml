@@ -1,0 +1,258 @@
+schema_version: '0.4'
+paper_id: PMC9999002
+claims:
+- claim_id: PMC9999002.c01
+  subject:
+    action: treatment
+    entity:
+      kind: chemical
+      label: berberine
+      id: CHEBI:16118
+    dose:
+      value: 20
+      unit: umol/L
+    time:
+      value: 72
+      unit: h
+  predicate: increases
+  object:
+    kind: protein
+    label: AMPK
+    form:
+      modifications:
+      - type: phosphorylation
+        residue: T
+        position: 172
+      relative_to_total: true
+  direction: increase
+  context_id: ctx1
+  claim_type: quantitative_result
+  asserted_strength: causal
+  author_certainty: demonstrated
+  backed_by:
+  - e01
+  rests_on: text
+  locator:
+    section: Results
+    figure_or_table: Figure 1A
+    sentence_sha256: 8d0c1ed389d97b9a937e6eb3fbecb25d9471e729f094cdcb93918f39a9bfc74d
+    short_anchor: Treatment with 20 umol/L berberine
+  significance: significant
+  comparison:
+    type: two_group
+    comparator:
+      label: DMSO vehicle
+  reported_stats:
+    p_value:
+      value: 0.0001
+      relation: below
+    fold_change: 2.8
+  magnitude: 2.8-fold elevation
+- claim_id: PMC9999002.c02
+  subject:
+    action: treatment
+    entity:
+      kind: chemical
+      label: berberine
+      id: CHEBI:16118
+    dose:
+      value: 20
+      unit: umol/L
+    time:
+      value: 24
+      unit: h
+  predicate: no_effect_on
+  object:
+    kind: chemical
+    label: triglyceride
+    id: CHEBI:17855
+  direction: 'null'
+  context_id: ctx1
+  claim_type: quantitative_result
+  asserted_strength: causal
+  author_certainty: demonstrated
+  backed_by:
+  - e02
+  rests_on: text
+  locator:
+    section: Results
+    figure_or_table: Figure 1B
+    sentence_sha256: 5375851e1fc284fc61faa1fba9e0b68be412aa79b50ff3ad03082757fac3234a
+    short_anchor: At 24 h, however, 20
+  significance: not_significant
+  comparison:
+    type: two_group
+    comparator:
+      label: DMSO vehicle
+  reported_stats:
+    p_value: 0.41
+- claim_id: PMC9999002.c03
+  subject:
+    action: treatment
+    entity:
+      kind: chemical
+      label: berberine
+      id: CHEBI:16118
+    dose:
+      value: 20
+      unit: umol/L
+    time:
+      value: 72
+      unit: h
+  predicate: decreases
+  object:
+    kind: chemical
+    label: triglyceride
+    id: CHEBI:17855
+  direction: decrease
+  context_id: ctx1
+  claim_type: quantitative_result
+  asserted_strength: causal
+  author_certainty: demonstrated
+  backed_by:
+  - e03
+  rests_on: text
+  locator:
+    section: Results
+    figure_or_table: Figure 1B
+    sentence_sha256: 5375851e1fc284fc61faa1fba9e0b68be412aa79b50ff3ad03082757fac3234a
+    short_anchor: At 24 h, however, 20
+  significance: significant
+  comparison:
+    type: two_group
+    comparator:
+      label: DMSO vehicle
+  reported_stats:
+    p_value: 0.002
+  magnitude: 42% decrease
+- claim_id: PMC9999002.c04
+  subject:
+    action: treatment
+    entity:
+      kind: chemical
+      label: berberine
+      id: CHEBI:16118
+  predicate: no_effect_on
+  object:
+    kind: measured_outcome
+    label: cell viability
+  direction: 'null'
+  context_id: ctx1
+  claim_type: quantitative_result
+  asserted_strength: causal
+  author_certainty: demonstrated
+  backed_by:
+  - e04
+  rests_on: text
+  locator:
+    section: Results
+    figure_or_table: Figure 1C
+    sentence_sha256: 3a68764de34ca468c4c5deeaf7e3bd67093e0ecb94a8132155649339d7f82fb8
+    short_anchor: Berberine did not significantly alter
+  significance: not_significant
+  comparison:
+    type: two_group
+    comparator:
+      label: DMSO vehicle
+  reported_stats:
+    p_value: 0.08
+- claim_id: PMC9999002.c05
+  subject:
+    action: treatment
+    entity:
+      kind: chemical
+      label: berberine
+      id: CHEBI:16118
+    dose:
+      value: 20
+      unit: umol/L
+    time:
+      value: 72
+      unit: h
+  predicate: decreases
+  object:
+    kind: protein
+    label: SREBF1
+    id: ENSMUSG00000020538
+  direction: decrease
+  context_id: ctx1
+  claim_type: quantitative_result
+  asserted_strength: causal
+  author_certainty: demonstrated
+  backed_by:
+  - e05
+  rests_on: text
+  locator:
+    section: Results
+    figure_or_table: Figure 1D
+    sentence_sha256: 0899e866815933577acf3f85fcd1f5bf7e1f70a5d88756fdb6c581c15d87921f
+    short_anchor: In the same 72 h
+  significance: significant
+  comparison:
+    type: two_group
+    comparator:
+      label: DMSO vehicle
+  reported_stats:
+    p_value: 0.001
+    fold_change: 0.45
+  magnitude: 0.45-fold abundance
+- claim_id: PMC9999002.c06
+  subject:
+    kind: rna
+    label: PRKAA1
+    id: ENSG00000132356
+  predicate: negatively_associated_with
+  object:
+    kind: chemical
+    label: triglyceride
+    id: CHEBI:17855
+  direction: decrease
+  context_id: ctx2
+  claim_type: quantitative_result
+  asserted_strength: associational
+  author_certainty: demonstrated
+  backed_by:
+  - e06
+  rests_on: text
+  locator:
+    section: Results
+    figure_or_table: Figure 2A
+    sentence_sha256: fe256c3977f1cd2928d1e6a5fc2211fefb29b97616df018c8917d03cdf64ee99
+    short_anchor: In the cross-sectional patient cohort
+  significance: significant
+  comparison:
+    type: continuous
+  reported_stats:
+    p_value: 0.0003
+    r: -0.44
+  magnitude: Spearman r = -0.44
+- claim_id: PMC9999002.c07
+  subject:
+    kind: protein
+    label: ALT
+    id: ENSG00000167701
+  predicate: not_associated_with
+  object:
+    kind: rna
+    label: PRKAA1
+    id: ENSG00000132356
+  direction: 'null'
+  context_id: ctx2
+  claim_type: quantitative_result
+  asserted_strength: associational
+  author_certainty: demonstrated
+  backed_by:
+  - e07
+  rests_on: both
+  locator:
+    section: Results
+    figure_or_table: Table 1
+    sentence_sha256: 17cf5cdcc4ea54cbcc9c05e2b44c2b9cd63f1ea37705494ca67ad885052bfc29
+    short_anchor: No statistically significant difference in
+  significance: not_significant
+  comparison:
+    type: two_group
+    comparator:
+      label: low-PRKAA1 group
+  reported_stats:
+    p_value: 0.08

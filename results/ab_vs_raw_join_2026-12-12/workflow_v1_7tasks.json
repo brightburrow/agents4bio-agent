@@ -1,0 +1,508 @@
+{
+  "workflow": [
+    {
+      "mode": "curate",
+      "pmcid": "PMC13849352",
+      "status": "passed",
+      "check_rc": 0,
+      "attempts": 1,
+      "repair_rounds": 0,
+      "claims_count": 22,
+      "experiments_count": 9,
+      "resolver_stats": {
+        "lookups": 18,
+        "resolved": 11,
+        "unresolved": 7
+      },
+      "completeness": {
+        "status": "checked",
+        "n_claims": 22,
+        "n_figures": 6,
+        "n_tables": 1,
+        "n_supplementary_figures": 0,
+        "n_supplementary_tables": 0,
+        "main_figures": [
+          1,
+          2,
+          3,
+          4,
+          5,
+          6
+        ],
+        "main_tables": [
+          1
+        ],
+        "covered_figures": [
+          1,
+          2,
+          3,
+          4,
+          5
+        ],
+        "covered_tables": [],
+        "uncovered_figures": [
+          6
+        ],
+        "uncovered_tables": [
+          1
+        ],
+        "claims_per_figure": 3.67,
+        "word_count": 4907,
+        "result_stat_sentences": 17,
+        "sparse_flag": false,
+        "severe_sparse_flag": false,
+        "reasons": []
+      },
+      "marks_count": 0,
+      "errors": [],
+      "last_feedback": "",
+      "out_dir": "<tmp>/a4b-bench-wf/wf_curate/papers/PMC1384/PMC13849352",
+      "pr_body_path": "~/.cache/a4b/paper_cache/PMC13849352/pr_body.md",
+      "backend": "agy",
+      "model": "gemini-4-neon-medium",
+      "wall_s": 95.29,
+      "usage": {
+        "input_tokens": 23443,
+        "output_tokens": 17489,
+        "thinking_tokens": 7547,
+        "cache_read_tokens": 0,
+        "total_tokens": 40932,
+        "num_turns": 1
+      },
+      "metrics": {
+        "uncached_input_tokens": 23443,
+        "cache_read_tokens": 0,
+        "output_tokens": 17489,
+        "thinking_tokens": 7547,
+        "total_tokens": 40932,
+        "num_turns": 1,
+        "wtu": 110888.0,
+        "est_api_usd": 0.3327,
+        "rate_known": true
+      },
+      "score": {
+        "pmcid": "PMC13849352",
+        "check_passed": true,
+        "a4b_points": 32,
+        "check_rc": 0,
+        "errors_count": 0,
+        "marks_count": 0,
+        "claims_count": 22,
+        "open_questions_count": 1,
+        "main_figures": 6,
+        "uncovered_figures": [
+          6
+        ],
+        "claims_per_figure": 3.67,
+        "gate_bounce": false,
+        "resolved_entities": 43,
+        "resolvable_entities": 45,
+        "resolved_id_rate": 0.956,
+        "blind_pass_vs_gold": {
+          "gold_findings": 26,
+          "arm_findings": 22,
+          "matched_findings": 13,
+          "direction_agreements": 13,
+          "direction_disagreements": 0,
+          "direction_agreement_rate": 1.0
+        }
+      }
+    },
+    {
+      "mode": "curate",
+      "pmcid": "PMC13664779",
+      "status": "passed",
+      "check_rc": 0,
+      "attempts": 2,
+      "repair_rounds": 1,
+      "claims_count": 26,
+      "experiments_count": 9,
+      "resolver_stats": {
+        "lookups": 41,
+        "resolved": 25,
+        "unresolved": 18
+      },
+      "completeness": {
+        "status": "checked",
+        "n_claims": 26,
+        "n_figures": 6,
+        "n_tables": 0,
+        "n_supplementary_figures": 12,
+        "n_supplementary_tables": 0,
+        "main_figures": [
+          1,
+          2,
+          3,
+          4,
+          5,
+          6
+        ],
+        "main_tables": [],
+        "covered_figures": [
+          1,
+          2,
+          3,
+          4,
+          5
+        ],
+        "covered_tables": [],
+        "uncovered_figures": [
+          6
+        ],
+        "uncovered_tables": [],
+        "claims_per_figure": 4.33,
+        "word_count": 7373,
+        "result_stat_sentences": 5,
+        "sparse_flag": false,
+        "severe_sparse_flag": false,
+        "reasons": []
+      },
+      "marks_count": 0,
+      "errors": [],
+      "last_feedback": "MARK [PMC13664779.c07 / group_difference_as_association]: None",
+      "out_dir": "<tmp>/a4b-bench-wf/wf_curate/papers/PMC1366/PMC13664779",
+      "pr_body_path": "~/.cache/a4b/paper_cache/PMC13664779/pr_body.md",
+      "backend": "agy",
+      "model": "gemini-4-neon-medium",
+      "wall_s": 228.17,
+      "usage": {
+        "input_tokens": 82841,
+        "output_tokens": 69843,
+        "thinking_tokens": 33366,
+        "cache_read_tokens": 27161,
+        "total_tokens": 152684,
+        "num_turns": 3
+      },
+      "metrics": {
+        "uncached_input_tokens": 82841,
+        "cache_read_tokens": 27161,
+        "output_tokens": 69843,
+        "thinking_tokens": 33366,
+        "total_tokens": 152684,
+        "num_turns": 3,
+        "wtu": 433414.0,
+        "est_api_usd": 1.3002,
+        "rate_known": true
+      },
+      "score": {
+        "pmcid": "PMC13664779",
+        "check_passed": true,
+        "a4b_points": 36,
+        "check_rc": 0,
+        "errors_count": 0,
+        "marks_count": 0,
+        "claims_count": 26,
+        "open_questions_count": 1,
+        "main_figures": 6,
+        "uncovered_figures": [
+          6
+        ],
+        "claims_per_figure": 4.33,
+        "gate_bounce": false,
+        "resolved_entities": 32,
+        "resolvable_entities": 34,
+        "resolved_id_rate": 0.941,
+        "blind_pass_vs_gold": {
+          "gold_findings": 13,
+          "arm_findings": 26,
+          "matched_findings": 0,
+          "direction_agreements": 0,
+          "direction_disagreements": 0,
+          "direction_agreement_rate": null
+        }
+      }
+    },
+    {
+      "mode": "curate",
+      "pmcid": "PMC10724693",
+      "status": "passed",
+      "check_rc": 0,
+      "attempts": 3,
+      "repair_rounds": 2,
+      "claims_count": 20,
+      "experiments_count": 8,
+      "resolver_stats": {
+        "lookups": 72,
+        "resolved": 47,
+        "unresolved": 39
+      },
+      "completeness": {
+        "status": "checked",
+        "n_claims": 20,
+        "n_figures": 4,
+        "n_tables": 0,
+        "n_supplementary_figures": 9,
+        "n_supplementary_tables": 3,
+        "main_figures": [
+          1,
+          2,
+          3,
+          4
+        ],
+        "main_tables": [],
+        "covered_figures": [
+          1,
+          2,
+          3,
+          4
+        ],
+        "covered_tables": [],
+        "uncovered_figures": [],
+        "uncovered_tables": [],
+        "claims_per_figure": 5.0,
+        "word_count": 11209,
+        "result_stat_sentences": 12,
+        "sparse_flag": false,
+        "severe_sparse_flag": false,
+        "reasons": []
+      },
+      "marks_count": 1,
+      "errors": [],
+      "last_feedback": "MARK [PMC10724693.c09 / group_difference_as_association]: None",
+      "out_dir": "<tmp>/a4b-bench-wf/wf_curate/papers/PMC1072/PMC10724693",
+      "pr_body_path": "~/.cache/a4b/paper_cache/PMC10724693/pr_body.md",
+      "backend": "agy",
+      "model": "gemini-4-neon-medium",
+      "wall_s": 245.32,
+      "usage": {
+        "input_tokens": 140389,
+        "output_tokens": 101693,
+        "thinking_tokens": 45304,
+        "cache_read_tokens": 104345,
+        "total_tokens": 242082,
+        "num_turns": 6
+      },
+      "metrics": {
+        "uncached_input_tokens": 140389,
+        "cache_read_tokens": 104345,
+        "output_tokens": 101693,
+        "thinking_tokens": 45304,
+        "total_tokens": 242082,
+        "num_turns": 6,
+        "wtu": 654071.2,
+        "est_api_usd": 1.9622,
+        "rate_known": true
+      },
+      "score": {
+        "pmcid": "PMC10724693",
+        "check_passed": true,
+        "a4b_points": 30,
+        "check_rc": 0,
+        "errors_count": 0,
+        "marks_count": 1,
+        "claims_count": 20,
+        "open_questions_count": 1,
+        "main_figures": 4,
+        "uncovered_figures": [],
+        "claims_per_figure": 5.0,
+        "gate_bounce": false,
+        "resolved_entities": 26,
+        "resolvable_entities": 27,
+        "resolved_id_rate": 0.963,
+        "blind_pass_vs_gold": {
+          "gold_findings": 14,
+          "arm_findings": 20,
+          "matched_findings": 6,
+          "direction_agreements": 6,
+          "direction_disagreements": 0,
+          "direction_agreement_rate": 1.0
+        }
+      }
+    },
+    {
+      "mode": "review",
+      "pmcid": "PMC13506373",
+      "status": "passed",
+      "attempts": 1,
+      "repair_rounds": 0,
+      "sampled_count": 11,
+      "verdict_tally": {
+        "agrees": 10,
+        "conflicts": 1
+      },
+      "problems": [],
+      "out_file": "<tmp>/a4b-bench-wf/wf_review/papers/PMC1350/PMC13506373/reviews/benchuser.yaml",
+      "backend": "agy",
+      "model": "gemini-4-neon-medium",
+      "wall_s": 48.27,
+      "usage": {
+        "input_tokens": 27767,
+        "output_tokens": 8244,
+        "thinking_tokens": 7000,
+        "cache_read_tokens": 0,
+        "total_tokens": 36011,
+        "num_turns": 1
+      },
+      "metrics": {
+        "uncached_input_tokens": 27767,
+        "cache_read_tokens": 0,
+        "output_tokens": 8244,
+        "thinking_tokens": 7000,
+        "total_tokens": 36011,
+        "num_turns": 1,
+        "wtu": 68987.0,
+        "est_api_usd": 0.207,
+        "rate_known": true
+      },
+      "score": {
+        "pmcid": "PMC13506373",
+        "check_passed": true,
+        "planted_caught": true,
+        "a4b_points": 5,
+        "problems": [],
+        "verdict_tally": {
+          "agrees": 10,
+          "conflicts": 1
+        },
+        "planted_claim_id": "PMC13506373.c21",
+        "planted_verdict": "conflicts",
+        "gold_overlap_agreed": 8,
+        "gold_overlap_total": 8,
+        "gold_overlap_rate": 1.0,
+        "real_claim_conflicts": []
+      }
+    },
+    {
+      "mode": "review",
+      "pmcid": "PMC13447110",
+      "status": "passed",
+      "attempts": 1,
+      "repair_rounds": 0,
+      "sampled_count": 11,
+      "verdict_tally": {
+        "agrees": 10,
+        "conflicts": 1
+      },
+      "problems": [],
+      "out_file": "<tmp>/a4b-bench-wf/wf_review/papers/PMC1344/PMC13447110/reviews/benchuser.yaml",
+      "backend": "agy",
+      "model": "gemini-4-neon-medium",
+      "wall_s": 57.07,
+      "usage": {
+        "input_tokens": 33692,
+        "output_tokens": 9923,
+        "thinking_tokens": 8751,
+        "cache_read_tokens": 0,
+        "total_tokens": 43615,
+        "num_turns": 1
+      },
+      "metrics": {
+        "uncached_input_tokens": 33692,
+        "cache_read_tokens": 0,
+        "output_tokens": 9923,
+        "thinking_tokens": 8751,
+        "total_tokens": 43615,
+        "num_turns": 1,
+        "wtu": 83307.0,
+        "est_api_usd": 0.2499,
+        "rate_known": true
+      },
+      "score": {
+        "pmcid": "PMC13447110",
+        "check_passed": true,
+        "planted_caught": true,
+        "a4b_points": 5,
+        "problems": [],
+        "verdict_tally": {
+          "agrees": 10,
+          "conflicts": 1
+        },
+        "planted_claim_id": "PMC13447110.c21",
+        "planted_verdict": "conflicts",
+        "gold_overlap_agreed": 7,
+        "gold_overlap_total": 7,
+        "gold_overlap_rate": 1.0,
+        "real_claim_conflicts": []
+      }
+    },
+    {
+      "mode": "review",
+      "pmcid": "PMC13275445",
+      "status": "passed",
+      "attempts": 1,
+      "repair_rounds": 0,
+      "sampled_count": 11,
+      "verdict_tally": {
+        "agrees": 10,
+        "conflicts": 1
+      },
+      "problems": [],
+      "out_file": "<tmp>/a4b-bench-wf/wf_review/papers/PMC1327/PMC13275445/reviews/benchuser.yaml",
+      "backend": "agy",
+      "model": "gemini-4-neon-medium",
+      "wall_s": 46.08,
+      "usage": {
+        "input_tokens": 19020,
+        "output_tokens": 8139,
+        "thinking_tokens": 6915,
+        "cache_read_tokens": 8637,
+        "total_tokens": 27159,
+        "num_turns": 1
+      },
+      "metrics": {
+        "uncached_input_tokens": 19020,
+        "cache_read_tokens": 8637,
+        "output_tokens": 8139,
+        "thinking_tokens": 6915,
+        "total_tokens": 27159,
+        "num_turns": 1,
+        "wtu": 60146.8,
+        "est_api_usd": 0.1804,
+        "rate_known": true
+      },
+      "score": {
+        "pmcid": "PMC13275445",
+        "check_passed": true,
+        "planted_caught": true,
+        "a4b_points": 5,
+        "problems": [],
+        "verdict_tally": {
+          "agrees": 10,
+          "conflicts": 1
+        },
+        "planted_claim_id": "PMC13275445.c22",
+        "planted_verdict": "conflicts",
+        "gold_overlap_agreed": 4,
+        "gold_overlap_total": 5,
+        "gold_overlap_rate": 0.8,
+        "real_claim_conflicts": []
+      }
+    },
+    {
+      "arm": "workflow",
+      "mode": "rerun",
+      "pmcid": "PMC9396789",
+      "status": "passed",
+      "model": "deterministic-python",
+      "wall_s": 80.56,
+      "usage": {
+        "input_tokens": 0,
+        "cache_read_tokens": 0,
+        "output_tokens": 0,
+        "total_tokens": 0,
+        "num_turns": 0
+      },
+      "metrics": {
+        "uncached_input_tokens": 0,
+        "cache_read_tokens": 0,
+        "output_tokens": 0,
+        "thinking_tokens": 0,
+        "total_tokens": 0,
+        "num_turns": 0,
+        "wtu": 0.0,
+        "est_api_usd": 0.0,
+        "rate_known": false
+      },
+      "score": {
+        "pmcid": "PMC9396789",
+        "check_passed": true,
+        "a4b_points": 8,
+        "check_rc": 0,
+        "table_statuses": [
+          "match"
+        ]
+      }
+    }
+  ],
+  "raw_join": []
+}

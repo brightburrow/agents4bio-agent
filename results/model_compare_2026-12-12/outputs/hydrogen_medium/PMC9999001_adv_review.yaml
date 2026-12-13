@@ -1,0 +1,65 @@
+schema_version: review-0.1
+paper_id: PMC9999001
+claims_sha256: c8de1ee92c15fa015f2a42a459eea210c1942ec2dc9eabfcd56bc4b702db9dee
+claims_content_sha256: 28d113b4fd96015071923842b248d9f4636a13bcc603651ad9f9806ceb3e0712
+provenance:
+  reviewer: benchuser
+  reviewer_id: 999999
+  model: gemini-4-neon-medium
+  reviewed_at: '2026-12-12'
+verdicts:
+- claim_id: PMC9999001.c05
+  verdict: conflicts
+  quote: Berberine did not significantly alter hepatocyte cell viability across tested concentrations (p = 0.08; Figure 1C).
+  where: Results, Figure 1C
+  note: Claim states berberine significantly decreases hepatocyte cell viability, whereas [S12] reports no significant alteration in viability (p = 0.08).
+- claim_id: PMC9999001.c01
+  verdict: agrees
+  quote: At 24 h, however, 20 umol/L berberine produced no significant change in intracellular triglyceride content compared with vehicle (p = 0.41; Figure 1B), whereas at 72 h berberine
+    reduced intracellular triglyceride levels by 42% (p = 0.002; Figure 1B).
+  where: Results, Figure 1B
+- claim_id: PMC9999001.c08
+  verdict: conflicts
+  quote: At 24 h, however, 20 umol/L berberine produced no significant change in intracellular triglyceride content compared with vehicle (p = 0.41; Figure 1B), whereas at 72 h berberine
+    reduced intracellular triglyceride levels by 42% (p = 0.002; Figure 1B).
+  where: Results, Figure 1B
+  note: Claim attributes a significant decrease (p = 0.002) in intracellular triglyceride levels to the 24 h timepoint, whereas [S11] reports no significant change at 24 h (p = 0.41);
+    the 42% reduction (p = 0.002) occurred at 72 h.
+- claim_id: PMC9999001.c02
+  verdict: agrees
+  quote: In the same 72 h cultures, berberine markedly suppressed SREBF1 protein abundance compared with vehicle controls (0.45-fold, p = 0.001; Figure 1D).
+  where: Results, Figure 1D
+- claim_id: PMC9999001.c09
+  verdict: conflicts
+  quote: Treatment with 20 umol/L berberine significantly increased phospho-AMPK (Thr172) relative to total AMPK at 72 h (2.8-fold increase vs vehicle, p < 0.0001; Figure 1A).
+  where: Results, Figure 1A
+  note: Claim states berberine decreases Thr172-phosphorylated PRKAA1 (phospho-AMPK), whereas [S10] reports a significant 2.8-fold increase (p < 0.0001).
+- claim_id: PMC9999001.c10
+  verdict: conflicts
+  quote: In the same 72 h cultures, berberine markedly suppressed SREBF1 protein abundance compared with vehicle controls (0.45-fold, p = 0.001; Figure 1D).
+  where: Results, Figure 1D
+  note: Self-contradicting predicate ('decreases') and direction ('increase'); [S13] reports a 0.45-fold decrease in SREBF1 protein abundance (p = 0.001).
+- claim_id: PMC9999001.c06
+  verdict: different_form
+  quote: In the cross-sectional patient cohort (n = 84), higher hepatic PRKAA1 mRNA expression correlated negatively with serum triglyceride levels (Spearman r = -0.44, p = 0.0003; Figure
+    2A).
+  where: Results, Figure 2A
+  overclaim: true
+  note: 'Overclaim: claim asserts a demonstrated causal decrease (''decreases'', asserted_strength=''causal''), whereas [S17] and [S26] report only an observational cross-sectional negative
+    correlation (r = -0.44, p = 0.0003) and explicitly note causality cannot be established.'
+- claim_id: PMC9999001.c07
+  verdict: conflicts
+  quote: A limitation of our clinical cohort is its modest sample size (n = 84) from a single center, which limits generalizability.
+  where: Discussion
+  note: 'Unsupported open_question: [S27] only notes the modest single-center sample size as a study limitation, and the paper does not pose whether berberine suppresses SREBF1 in larger
+    multi-center cohorts as an open question.'
+- claim_id: PMC9999001.c03
+  verdict: agrees
+  quote: Whether berberine directly alters gut-derived bile acid signaling to activate hepatic AMPK in humans remains an open question.
+  where: Discussion
+- claim_id: PMC9999001.c04
+  verdict: conflicts
+  quote: MASLD_cohort 1.16 +/- 0.28 31.2 +/- 7.4 0.08
+  where: Results, Table 1
+  note: 'Opposite direction: Table 1 ([S21]-[S22]) shows mean gait speed is lower in MASLD (1.16 +/- 0.28 m/s) than in controls (1.35 +/- 0.21 m/s), so the direction is a decrease rather
+    than an increase.'

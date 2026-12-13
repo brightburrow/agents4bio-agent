@@ -1,0 +1,103 @@
+{
+  "workflow": [
+    {
+      "mode": "curate",
+      "pmcid": "PMC10724693",
+      "status": "passed",
+      "check_rc": 0,
+      "attempts": 2,
+      "repair_rounds": 1,
+      "claims_count": 24,
+      "experiments_count": 8,
+      "resolver_stats": {
+        "lookups": 31,
+        "resolved": 23,
+        "unresolved": 12
+      },
+      "completeness": {
+        "status": "checked",
+        "n_claims": 24,
+        "n_figures": 4,
+        "n_tables": 0,
+        "n_supplementary_figures": 9,
+        "n_supplementary_tables": 3,
+        "main_figures": [
+          1,
+          2,
+          3,
+          4
+        ],
+        "main_tables": [],
+        "covered_figures": [
+          1,
+          2,
+          3,
+          4
+        ],
+        "covered_tables": [],
+        "uncovered_figures": [],
+        "uncovered_tables": [],
+        "claims_per_figure": 6.0,
+        "word_count": 11209,
+        "result_stat_sentences": 12,
+        "sparse_flag": false,
+        "severe_sparse_flag": false,
+        "reasons": []
+      },
+      "marks_count": 0,
+      "errors": [],
+      "last_feedback": "ERROR [FORMAT]: claims.yaml: $.claims[10]: 'comparison' is a required property [a result claim whose predicate states an effect or an association states its comparison]\nERROR [FORMAT]: claims.yaml: $.claims[11]: 'comparison' is a required property [a result claim whose predicate states an effect or an association states its comparison]\nERROR [FORMAT]: claims.yaml: $.claims[6]: 'comparison' is a required property [a result claim whose predicate states an effect or an association states its comparison]\nERROR [FORMAT]: claims.yaml: $.claims[7]: 'comparison' is a required property [a result claim whose predicate states an effect or an association states its comparison]",
+      "out_dir": "<tmp>/a4b-bench-wf-v2-pmc10724693/wf_curate/papers/PMC1072/PMC10724693",
+      "pr_body_path": "~/.cache/a4b/paper_cache/PMC10724693/pr_body.md",
+      "backend": "agy",
+      "model": "gemini-4-neon-medium",
+      "wall_s": 147.77,
+      "usage": {
+        "input_tokens": 44948,
+        "output_tokens": 25154,
+        "thinking_tokens": 12947,
+        "cache_read_tokens": 32610,
+        "total_tokens": 70102,
+        "num_turns": 2
+      },
+      "metrics": {
+        "uncached_input_tokens": 44948,
+        "cache_read_tokens": 32610,
+        "output_tokens": 25154,
+        "thinking_tokens": 12947,
+        "total_tokens": 70102,
+        "processed_tokens": 102712,
+        "num_turns": 2,
+        "wtu": 172348.5,
+        "est_api_usd": 0.517,
+        "rate_known": true
+      },
+      "score": {
+        "pmcid": "PMC10724693",
+        "check_passed": true,
+        "a4b_points": 34,
+        "check_rc": 0,
+        "errors_count": 0,
+        "marks_count": 0,
+        "claims_count": 24,
+        "open_questions_count": 2,
+        "main_figures": 4,
+        "uncovered_figures": [],
+        "claims_per_figure": 6.0,
+        "gate_bounce": false,
+        "resolved_entities": 26,
+        "resolvable_entities": 34,
+        "resolved_id_rate": 0.765,
+        "blind_pass_vs_gold": {
+          "gold_findings": 14,
+          "arm_findings": 24,
+          "matched_findings": 8,
+          "direction_agreements": 8,
+          "direction_disagreements": 0,
+          "direction_agreement_rate": 1.0
+        }
+      }
+    }
+  ],
+  "raw_join": []
+}

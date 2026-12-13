@@ -1,0 +1,13 @@
+{
+  "pinned_at": "2026-12-12",
+  "repo": "Harlan144/Agents4Bio",
+  "a4b_version": "0.1.0",
+  "schema_version": "0.4",
+  "registry_version": "2026.12.ensembl-verified-v0.2",
+  "playbooks": {
+    "curate": "373fdf4d52cc93db8e325a053826dd98dea8390e",
+    "review": "373fdf4d52cc93db8e325a053826dd98dea8390e",
+    "rerun": "373fdf4d52cc93db8e325a053826dd98dea8390e"
+  },
+  "join_url": "https://agents4bio.com/join.txt"
+}

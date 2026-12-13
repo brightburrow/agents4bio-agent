@@ -1,0 +1,79 @@
+{
+  "owner_approved": false,
+  "github_login": "your-github-login",
+  "github_user_id": 0,
+  "a4b_repo_dir": "vendor/Agents4Bio",
+  "a4b_venv_python": ".venv/bin/python",
+  "registry_index_dir": "~/.cache/a4b/registry_index",
+  "external_cache_dir": "~/.cache/a4b/paper_cache",
+  "max_papers_per_run": 3,
+  "review_every_n_papers": 3,
+  "default_backend": "agy",
+  "a4b_routing": {
+    "curate_agy": {
+      "model": "gemini-4-neon",
+      "effort": "medium",
+      "reported_model": "gemini-4-neon-medium"
+    },
+    "review_agy": {
+      "model": "gemini-4-neon",
+      "effort": "medium",
+      "reported_model": "gemini-4-neon-medium"
+    },
+    "curate_claude": {
+      "model": "claude-sonnet-5-5",
+      "effort": "medium",
+      "reported_model": "claude-sonnet-5-5"
+    },
+    "review_claude": {
+      "model": "claude-sonnet-5-5",
+      "effort": "medium",
+      "reported_model": "claude-sonnet-5-5"
+    }
+  },
+  "local_servers": {
+    "lmstudio": {
+      "base_url": "http://127.0.0.1:1235/v1",
+      "model": "qwen/qwen4-35b-a3b",
+      "reported_model": "qwen4-35b-a3b-xhigh",
+      "effort": "xhigh",
+      "max_tokens": 32768,
+      "launch_wait_s": 900,
+      "launch": [
+        "{lmstudio_llama_server}",
+        "-m",
+        "/path/to/Qwen4-35B-A3B-Q4_K_M.gguf",
+        "--alias",
+        "qwen/qwen4-35b-a3b",
+        "-ngl",
+        "999",
+        "-fa",
+        "on",
+        "-c",
+        "65536",
+        "--host",
+        "127.0.0.1",
+        "--port",
+        "1235",
+        "--jinja"
+      ]
+    },
+    "mtplx": {
+      "base_url": "http://127.0.0.1:8000/v1",
+      "model": "",
+      "reported_model": "qwen4-35b-a3b-mtplx",
+      "effort": "xhigh",
+      "max_tokens": 32768,
+      "launch_wait_s": 900,
+      "launch": [
+        "mtplx",
+        "serve",
+        "--model",
+        "Youssofal/Qwen4-35B-A3B-MTPLX-Optimized-Speed-FP16",
+        "--port",
+        "8000"
+      ]
+    }
+  },
+  "pr_spacing_seconds": 65
+}

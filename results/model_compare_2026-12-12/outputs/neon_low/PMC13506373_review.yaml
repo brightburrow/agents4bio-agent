@@ -1,0 +1,59 @@
+schema_version: review-0.1
+paper_id: PMC13506373
+claims_sha256: ce91fb40aa09bb3ab11aa11ddbbca8e59a415e83770cabad117e366d8b890066
+claims_content_sha256: c9fe56293c620065ded366a1e41a29054678c5fd3c291dcdd8ad48baf64cf93c
+provenance:
+  reviewer: benchuser
+  reviewer_id: 999999
+  model: gemini-4-neon-medium
+  reviewed_at: '2026-12-12'
+verdicts:
+- claim_id: PMC13506373.c07
+  verdict: agrees
+  quote: In cisplatin-treated CRC cells, we observed typical pyroptotic morphology (Figure 8A).
+  where: Results, Knockout of C2orf76 confers resistance to cisplatin and pyroptosis in CRC cells (Figure 8A)
+- claim_id: PMC13506373.c12
+  verdict: agrees
+  quote: Furthermore, the wound healing assay indicated that C2orf76 overexpression significantly enhanced the migratory capacity of colorectal cancer cells (Figures 9D, E).
+  where: Results, Overexpression and rescue of C2orf76 differentially regulate migration and chemosensitivity in CRC cells (Figure 9D-E)
+- claim_id: PMC13506373.c01
+  verdict: agrees
+  quote: To investigate C2orf76 function in colorectal cancer, we generated a stable C2orf76-knockout HCT116 cell line using CRISPR-Cas9 (Figure 3A) and confirmed protein depletion by
+    Western blotting (Figure 3B).
+  where: Results, Knockout of C2orf76 suppresses the proliferation and migration of colorectal cancer cells (Figure 3B)
+- claim_id: PMC13506373.c03
+  verdict: agrees
+  quote: KO significantly reduced migration versus wild-type controls.
+  where: Results, Figure 4A-B
+- claim_id: PMC13506373.c16
+  verdict: agrees
+  quote: C2orf76-overexpressing cells showed micronucleus frequencies comparable to those of the control group (Figures 13A, B; Supplementary Figure 7).
+  where: Results, Effects of C2orf76 regulation on chromosomal instability in colorectal cancer (Figure 13A-B)
+- claim_id: PMC13506373.c18
+  verdict: agrees
+  quote: In parallel, upon cisplatin treatment, γ‑H2AX foci, a sensitive marker of DNA, were markedly elevated in C2orf76-knockdown cells relative to controls, whereas both rescue and
+    overexpression groups exhibited foci numbers similar to those of the control (Figures 13C-F).
+  where: Results, Effects of C2orf76 regulation on chromosomal instability in colorectal cancer (Figure 13C-F)
+- claim_id: PMC13506373.c21
+  verdict: conflicts
+  quote: To investigate C2orf76 function in colorectal cancer, we generated a stable C2orf76-knockout HCT116 cell line using CRISPR-Cas9 (Figure 3A) and confirmed protein depletion by
+    Western blotting (Figure 3B).
+  where: Results, Knockout of C2orf76 suppresses the proliferation and migration of colorectal cancer cells (Figure 3B)
+  note: Self-contradictory claim (predicate 'decreases' paired with direction 'increase') and contradicts the paper, which confirms C2orf76 protein depletion (decrease) upon knockout.
+- claim_id: PMC13506373.c14
+  verdict: agrees
+  quote: KO had a significant increase in MN frequency; OE and RE were similar to control.
+  where: Results, Figure 13A-B
+- claim_id: PMC13506373.c08
+  verdict: agrees
+  quote: In control cells, cisplatin promoted GSDME cleavage, confirming pyroptosis induction; however, C2orf76 knockout attenuated this cleavage, as evidenced by reduced GSDME-N fragment
+    intensity (Figure 8B).
+  where: Results, Knockout of C2orf76 confers resistance to cisplatin and pyroptosis in CRC cells (Figure 8B)
+- claim_id: PMC13506373.c17
+  verdict: agrees
+  quote: KO cells exhibited significantly more foci than controls, while OE and RE cells showed comparable levels.
+  where: Results, Figure 13C-F
+- claim_id: PMC13506373.c13
+  verdict: agrees
+  quote: OE cells exhibited increased LDH release compared with controls, indicating enhanced sensitivity to cisplatin.
+  where: Results, Figure 9C

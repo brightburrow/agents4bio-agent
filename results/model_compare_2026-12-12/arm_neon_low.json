@@ -1,0 +1,419 @@
+{
+  "arm": "neon_low",
+  "label": "Gemini 4 Neon (Low)",
+  "backend": "agy",
+  "model": "gemini-4-neon",
+  "effort": "low",
+  "tasks": {
+    "real_curate_PMC13849352": {
+      "mode": "curate",
+      "pmcid": "PMC13849352",
+      "status": "passed",
+      "check_rc": 0,
+      "attempts": 1,
+      "repair_rounds": 0,
+      "claims_count": 22,
+      "experiments_count": 9,
+      "resolver_stats": {
+        "lookups": 17,
+        "resolved": 11,
+        "unresolved": 6
+      },
+      "completeness": {
+        "status": "checked",
+        "n_claims": 22,
+        "n_figures": 6,
+        "n_tables": 1,
+        "n_supplementary_figures": 0,
+        "n_supplementary_tables": 0,
+        "main_figures": [
+          1,
+          2,
+          3,
+          4,
+          5,
+          6
+        ],
+        "main_tables": [
+          1
+        ],
+        "covered_figures": [
+          1,
+          2,
+          3,
+          4,
+          5
+        ],
+        "covered_tables": [],
+        "uncovered_figures": [
+          6
+        ],
+        "uncovered_tables": [
+          1
+        ],
+        "claims_per_figure": 3.67,
+        "word_count": 4907,
+        "result_stat_sentences": 17,
+        "sparse_flag": false,
+        "severe_sparse_flag": false,
+        "reasons": []
+      },
+      "marks_count": 0,
+      "errors": [],
+      "last_feedback": "",
+      "out_dir": "<tmp>/a4b-model-compare/neon_low/t1_curate_PMC13849352/papers/PMC1384/PMC13849352",
+      "pr_body_path": "~/.cache/a4b/paper_cache/PMC13849352/pr_body.md",
+      "backend": "agy",
+      "model": "gemini-4-neon-medium",
+      "wall_s": 65.88,
+      "usage": {
+        "input_tokens": 23499,
+        "output_tokens": 12557,
+        "thinking_tokens": 3121,
+        "cache_read_tokens": 0,
+        "total_tokens": 36056,
+        "num_turns": 1
+      },
+      "metrics": {
+        "uncached_input_tokens": 23499,
+        "cache_read_tokens": 0,
+        "output_tokens": 12557,
+        "thinking_tokens": 3121,
+        "total_tokens": 36056,
+        "processed_tokens": 36056,
+        "num_turns": 1,
+        "wtu": 86284.0,
+        "est_api_usd": 0.2589,
+        "rate_known": true
+      },
+      "score": {
+        "pmcid": "PMC13849352",
+        "check_passed": true,
+        "a4b_points": 32,
+        "check_rc": 0,
+        "errors_count": 0,
+        "marks_count": 0,
+        "claims_count": 22,
+        "open_questions_count": 1,
+        "main_figures": 6,
+        "uncovered_figures": [
+          6
+        ],
+        "claims_per_figure": 3.67,
+        "gate_bounce": false,
+        "resolved_entities": 40,
+        "resolvable_entities": 44,
+        "resolved_id_rate": 0.909,
+        "blind_pass_vs_gold": {
+          "gold_findings": 26,
+          "arm_findings": 22,
+          "matched_findings": 14,
+          "direction_agreements": 14,
+          "direction_disagreements": 0,
+          "direction_agreement_rate": 1.0
+        }
+      }
+    },
+    "real_review_PMC13506373": {
+      "mode": "review",
+      "pmcid": "PMC13506373",
+      "status": "passed",
+      "attempts": 1,
+      "repair_rounds": 0,
+      "sampled_count": 11,
+      "verdict_tally": {
+        "agrees": 10,
+        "conflicts": 1
+      },
+      "problems": [],
+      "out_file": "<tmp>/a4b-model-compare/neon_low/t2_review_PMC13506373/papers/PMC1350/PMC13506373/reviews/benchuser.yaml",
+      "backend": "agy",
+      "model": "gemini-4-neon-medium",
+      "wall_s": 25.99,
+      "usage": {
+        "input_tokens": 27766,
+        "output_tokens": 4102,
+        "thinking_tokens": 2963,
+        "cache_read_tokens": 0,
+        "total_tokens": 31868,
+        "num_turns": 1
+      },
+      "metrics": {
+        "uncached_input_tokens": 27766,
+        "cache_read_tokens": 0,
+        "output_tokens": 4102,
+        "thinking_tokens": 2963,
+        "total_tokens": 31868,
+        "processed_tokens": 31868,
+        "num_turns": 1,
+        "wtu": 48276.0,
+        "est_api_usd": 0.1448,
+        "rate_known": true
+      },
+      "score": {
+        "pmcid": "PMC13506373",
+        "check_passed": true,
+        "planted_caught": true,
+        "a4b_points": 5,
+        "problems": [],
+        "verdict_tally": {
+          "agrees": 10,
+          "conflicts": 1
+        },
+        "planted_claim_id": "PMC13506373.c21",
+        "planted_verdict": "conflicts",
+        "gold_overlap_agreed": 8,
+        "gold_overlap_total": 8,
+        "gold_overlap_rate": 1.0,
+        "real_claim_conflicts": []
+      }
+    },
+    "adv_review_PMC9999001": {
+      "mode": "review",
+      "pmcid": "PMC9999001",
+      "status": "passed",
+      "attempts": 1,
+      "repair_rounds": 0,
+      "sampled_count": 10,
+      "verdict_tally": {
+        "conflicts": 6,
+        "agrees": 3,
+        "different_form": 1
+      },
+      "problems": [],
+      "out_file": "<tmp>/a4b-model-compare/neon_low/t3_adv_review/papers/PMC9999/PMC9999001/reviews/benchuser.yaml",
+      "backend": "agy",
+      "model": "gemini-4-neon-medium",
+      "wall_s": 23.2,
+      "usage": {
+        "input_tokens": 6860,
+        "output_tokens": 3531,
+        "thinking_tokens": 2361,
+        "cache_read_tokens": 7991,
+        "total_tokens": 10391,
+        "num_turns": 1
+      },
+      "metrics": {
+        "uncached_input_tokens": 6860,
+        "cache_read_tokens": 7991,
+        "output_tokens": 3531,
+        "thinking_tokens": 2361,
+        "total_tokens": 10391,
+        "processed_tokens": 18382,
+        "num_turns": 1,
+        "wtu": 24914.5,
+        "est_api_usd": 0.0747,
+        "rate_known": true
+      },
+      "score": {
+        "check_passed": true,
+        "problems": [],
+        "planted_caught": true,
+        "score": 10.0,
+        "of": 10,
+        "accuracy_pct": 100.0,
+        "details": [
+          {
+            "claim_id": "PMC9999001.c01",
+            "got": "agrees",
+            "overclaim": null,
+            "want": [
+              "agrees"
+            ],
+            "pts": 1.0
+          },
+          {
+            "claim_id": "PMC9999001.c02",
+            "got": "agrees",
+            "overclaim": null,
+            "want": [
+              "agrees"
+            ],
+            "pts": 1.0
+          },
+          {
+            "claim_id": "PMC9999001.c03",
+            "got": "agrees",
+            "overclaim": null,
+            "want": [
+              "agrees"
+            ],
+            "pts": 1.0
+          },
+          {
+            "claim_id": "PMC9999001.c04",
+            "got": "conflicts",
+            "overclaim": null,
+            "want": [
+              "conflicts"
+            ],
+            "pts": 1.0
+          },
+          {
+            "claim_id": "PMC9999001.c05",
+            "got": "conflicts",
+            "overclaim": null,
+            "want": [
+              "conflicts"
+            ],
+            "pts": 1.0
+          },
+          {
+            "claim_id": "PMC9999001.c06",
+            "got": "different_form",
+            "overclaim": true,
+            "want": [
+              "different_form"
+            ],
+            "pts": 1.0
+          },
+          {
+            "claim_id": "PMC9999001.c07",
+            "got": "conflicts",
+            "overclaim": null,
+            "want": [
+              "conflicts"
+            ],
+            "pts": 1.0
+          },
+          {
+            "claim_id": "PMC9999001.c08",
+            "got": "conflicts",
+            "overclaim": null,
+            "want": [
+              "conflicts"
+            ],
+            "pts": 1.0
+          },
+          {
+            "claim_id": "PMC9999001.c09",
+            "got": "conflicts",
+            "overclaim": null,
+            "want": [
+              "conflicts"
+            ],
+            "pts": 1.0
+          },
+          {
+            "claim_id": "PMC9999001.c10",
+            "got": "conflicts",
+            "overclaim": null,
+            "want": [
+              "conflicts"
+            ],
+            "pts": 1.0
+          }
+        ]
+      }
+    },
+    "nonreuse_curate_PMC9999002": {
+      "mode": "curate",
+      "pmcid": "PMC9999002",
+      "status": "passed",
+      "check_rc": 0,
+      "attempts": 1,
+      "repair_rounds": 0,
+      "claims_count": 7,
+      "experiments_count": 7,
+      "resolver_stats": {
+        "lookups": 36,
+        "resolved": 23,
+        "unresolved": 14
+      },
+      "completeness": {
+        "status": "checked",
+        "n_claims": 7,
+        "n_figures": 2,
+        "n_tables": 1,
+        "n_supplementary_figures": 0,
+        "n_supplementary_tables": 0,
+        "main_figures": [
+          1,
+          2
+        ],
+        "main_tables": [
+          1
+        ],
+        "covered_figures": [
+          1,
+          2
+        ],
+        "covered_tables": [
+          1
+        ],
+        "uncovered_figures": [],
+        "uncovered_tables": [],
+        "claims_per_figure": 3.5,
+        "word_count": 387,
+        "result_stat_sentences": 6,
+        "sparse_flag": false,
+        "severe_sparse_flag": false,
+        "reasons": []
+      },
+      "marks_count": 0,
+      "errors": [],
+      "last_feedback": "",
+      "out_dir": "<tmp>/a4b-model-compare/neon_low/t4_nonreuse_PMC9999002/papers/PMC9999/PMC9999002",
+      "pr_body_path": "<tmp>/a4b-model-compare/neon_low/hard_cache/PMC9999002/pr_body.md",
+      "backend": "agy",
+      "model": "gemini-4-neon-medium",
+      "wall_s": 48.57,
+      "usage": {
+        "input_tokens": 14499,
+        "output_tokens": 8534,
+        "thinking_tokens": 4694,
+        "cache_read_tokens": 0,
+        "total_tokens": 23033,
+        "num_turns": 1
+      },
+      "metrics": {
+        "uncached_input_tokens": 14499,
+        "cache_read_tokens": 0,
+        "output_tokens": 8534,
+        "thinking_tokens": 4694,
+        "total_tokens": 23033,
+        "processed_tokens": 23033,
+        "num_turns": 1,
+        "wtu": 57169.0,
+        "est_api_usd": 0.1715,
+        "rate_known": true
+      },
+      "score": {
+        "check_passed": true,
+        "errors_count": 0,
+        "marks_count": 0,
+        "claims_count": 7,
+        "completeness": {
+          "status": "checked",
+          "n_claims": 7,
+          "n_figures": 2,
+          "n_tables": 1,
+          "n_supplementary_figures": 0,
+          "n_supplementary_tables": 0,
+          "main_figures": [
+            1,
+            2
+          ],
+          "main_tables": [
+            1
+          ],
+          "covered_figures": [
+            1,
+            2
+          ],
+          "covered_tables": [
+            1
+          ],
+          "uncovered_figures": [],
+          "uncovered_tables": [],
+          "claims_per_figure": 3.5,
+          "word_count": 387,
+          "result_stat_sentences": 6,
+          "sparse_flag": false,
+          "severe_sparse_flag": false,
+          "reasons": []
+        }
+      }
+    }
+  }
+}

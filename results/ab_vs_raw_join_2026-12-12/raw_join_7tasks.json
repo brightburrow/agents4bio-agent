@@ -1,0 +1,382 @@
+{
+  "workflow": [],
+  "raw_join": [
+    {
+      "arm": "raw_join",
+      "mode": "curate",
+      "pmcid": "PMC13849352",
+      "status": "SUCCESS",
+      "sandbox": "<tmp>/a4b-bench-raw/raw_sandbox_curate_PMC13849352",
+      "paper_dir": "<tmp>/a4b-bench-raw/raw_sandbox_curate_PMC13849352/papers/PMC1384/PMC13849352",
+      "review_file": "<tmp>/a4b-bench-raw/raw_sandbox_curate_PMC13849352/papers/PMC1384/PMC13849352/reviews/benchuser.yaml",
+      "repro_file": "<tmp>/a4b-bench-raw/raw_sandbox_curate_PMC13849352/papers/PMC1384/PMC13849352/reproductions/benchuser.yaml",
+      "text_file": "<tmp>/a4b-bench-raw/raw_cache_curate_PMC13849352/PMC13849352.txt",
+      "model": "gemini-4-neon-medium",
+      "wall_s": 182.05,
+      "usage": {
+        "input_tokens": 78133,
+        "output_tokens": 25780,
+        "thinking_tokens": 10339,
+        "cache_read_tokens": 467680,
+        "total_tokens": 103913,
+        "num_turns": 1
+      },
+      "metrics": {
+        "uncached_input_tokens": 78133,
+        "cache_read_tokens": 467680,
+        "output_tokens": 25780,
+        "thinking_tokens": 10339,
+        "total_tokens": 103913,
+        "num_turns": 1,
+        "wtu": 230417.0,
+        "est_api_usd": 0.6913,
+        "rate_known": true
+      },
+      "conversation_id": "a3fbf7fb-59bc-4bf0-b947-58ef65267250",
+      "reply_preview": "Curated `PMC13849352` (*Rutin promotes osteoblast differentiation and mineralization in MC3T3-E1 cells via CKIP-1-associated enhancement of Smad1/5 signaling*) into Format 0.4 YAML files:\n\n- [paper.yaml](file://<tmp>/a4b-bench-raw/raw_sandbox_curate_PMC13849352/papers/PMC1384/PMC13849352/paper.yaml): metadata, `registry_version: \"2026.12.ensembl-verified-v0.2\"`, `access_status: \"open_access_reuse\"`, `license: \"CC-BY-4.0\"`, and required provenance (`benchuser` / `agy` / `gemini-4-neon-medi",
+      "score": {
+        "pmcid": "PMC13849352",
+        "check_passed": true,
+        "a4b_points": 35,
+        "check_rc": 0,
+        "errors_count": 0,
+        "marks_count": 0,
+        "claims_count": 25,
+        "open_questions_count": 2,
+        "main_figures": 6,
+        "uncovered_figures": [
+          6
+        ],
+        "claims_per_figure": 4.17,
+        "gate_bounce": false,
+        "resolved_entities": 44,
+        "resolvable_entities": 47,
+        "resolved_id_rate": 0.936,
+        "blind_pass_vs_gold": {
+          "gold_findings": 26,
+          "arm_findings": 25,
+          "matched_findings": 12,
+          "direction_agreements": 12,
+          "direction_disagreements": 0,
+          "direction_agreement_rate": 1.0
+        }
+      }
+    },
+    {
+      "arm": "raw_join",
+      "mode": "curate",
+      "pmcid": "PMC13664779",
+      "status": "SUCCESS",
+      "sandbox": "<tmp>/a4b-bench-raw/raw_sandbox_curate_PMC13664779",
+      "paper_dir": "<tmp>/a4b-bench-raw/raw_sandbox_curate_PMC13664779/papers/PMC1366/PMC13664779",
+      "review_file": "<tmp>/a4b-bench-raw/raw_sandbox_curate_PMC13664779/papers/PMC1366/PMC13664779/reviews/benchuser.yaml",
+      "repro_file": "<tmp>/a4b-bench-raw/raw_sandbox_curate_PMC13664779/papers/PMC1366/PMC13664779/reproductions/benchuser.yaml",
+      "text_file": "<tmp>/a4b-bench-raw/raw_cache_curate_PMC13664779/PMC13664779.txt",
+      "model": "gemini-4-neon-medium",
+      "wall_s": 259.79,
+      "usage": {
+        "input_tokens": 103006,
+        "output_tokens": 39880,
+        "thinking_tokens": 15380,
+        "cache_read_tokens": 780511,
+        "total_tokens": 142886,
+        "num_turns": 1
+      },
+      "metrics": {
+        "uncached_input_tokens": 103006,
+        "cache_read_tokens": 780511,
+        "output_tokens": 39880,
+        "thinking_tokens": 15380,
+        "total_tokens": 142886,
+        "num_turns": 1,
+        "wtu": 341431.5,
+        "est_api_usd": 1.0243,
+        "rate_known": true
+      },
+      "conversation_id": "6f8059a1-c649-4ae6-a969-69f3712d6fae",
+      "reply_preview": "Curated `PMC13664779` (*Intercellular Transfer of CD155 Mediated by Melanoma Extracellular Vesicles Downregulates DNAM-1 Expression on NK Cells*, *International Journal of Molecular Sciences*, 2026) in Format 0.4 under `papers/PMC1366/PMC13664779/`:\n\n- [paper.yaml](file://<tmp>/a4b-bench-raw/raw_sandbox_curate_PMC13664779/papers/PMC1366/PMC13664779/paper.yaml): metadata (`pmcid: PMC13664779`, `doi: 10.3390/ijms27198699`, `access_status: open_access_reuse`, `license: CC-BY-4.0`) and proven",
+      "score": {
+        "pmcid": "PMC13664779",
+        "check_passed": true,
+        "a4b_points": 49,
+        "check_rc": 0,
+        "errors_count": 0,
+        "marks_count": 0,
+        "claims_count": 39,
+        "open_questions_count": 1,
+        "main_figures": 6,
+        "uncovered_figures": [
+          6
+        ],
+        "claims_per_figure": 6.5,
+        "gate_bounce": false,
+        "resolved_entities": 50,
+        "resolvable_entities": 50,
+        "resolved_id_rate": 1.0,
+        "blind_pass_vs_gold": {
+          "gold_findings": 13,
+          "arm_findings": 39,
+          "matched_findings": 0,
+          "direction_agreements": 0,
+          "direction_disagreements": 0,
+          "direction_agreement_rate": null
+        }
+      }
+    },
+    {
+      "arm": "raw_join",
+      "mode": "curate",
+      "pmcid": "PMC10724693",
+      "status": "SUCCESS",
+      "sandbox": "<tmp>/a4b-bench-raw/raw_sandbox_curate_PMC10724693",
+      "paper_dir": "<tmp>/a4b-bench-raw/raw_sandbox_curate_PMC10724693/papers/PMC1072/PMC10724693",
+      "review_file": "<tmp>/a4b-bench-raw/raw_sandbox_curate_PMC10724693/papers/PMC1072/PMC10724693/reviews/benchuser.yaml",
+      "repro_file": "<tmp>/a4b-bench-raw/raw_sandbox_curate_PMC10724693/papers/PMC1072/PMC10724693/reproductions/benchuser.yaml",
+      "text_file": "<tmp>/a4b-bench-raw/raw_cache_curate_PMC10724693/PMC10724693.txt",
+      "model": "gemini-4-neon-medium",
+      "wall_s": 227.92,
+      "usage": {
+        "input_tokens": 100143,
+        "output_tokens": 33179,
+        "thinking_tokens": 16323,
+        "cache_read_tokens": 930345,
+        "total_tokens": 133322,
+        "num_turns": 1
+      },
+      "metrics": {
+        "uncached_input_tokens": 100143,
+        "cache_read_tokens": 930345,
+        "output_tokens": 33179,
+        "thinking_tokens": 16323,
+        "total_tokens": 133322,
+        "num_turns": 1,
+        "wtu": 312555.2,
+        "est_api_usd": 0.9377,
+        "rate_known": true
+      },
+      "conversation_id": "dbeb1d0d-239f-4846-a925-1796d036a8f3",
+      "reply_preview": "Curated `PMC10724693` (*Tsc2 coordinates neuroprogenitor differentiation*, *iScience* 2023) into Format 0.4 YAML files under `papers/PMC1072/PMC10724693/`:\n\n- [paper.yaml](file://<tmp>/a4b-bench-raw/raw_sandbox_curate_PMC10724693/papers/PMC1072/PMC10724693/paper.yaml): Metadata, `registry_version: \"2026.12.ensembl-verified-v0.2\"`, `access_status: \"open_access_reuse\"`, `license: \"CC-BY-4.0\"`, and required provenance (`contributor: benchuser`, `agent: agy`, `model: gemini-4-neon-medium`).\n-",
+      "score": {
+        "pmcid": "PMC10724693",
+        "check_passed": true,
+        "a4b_points": 38,
+        "check_rc": 0,
+        "errors_count": 0,
+        "marks_count": 0,
+        "claims_count": 28,
+        "open_questions_count": 2,
+        "main_figures": 4,
+        "uncovered_figures": [],
+        "claims_per_figure": 7.0,
+        "gate_bounce": false,
+        "resolved_entities": 42,
+        "resolvable_entities": 42,
+        "resolved_id_rate": 1.0,
+        "blind_pass_vs_gold": {
+          "gold_findings": 14,
+          "arm_findings": 28,
+          "matched_findings": 4,
+          "direction_agreements": 4,
+          "direction_disagreements": 0,
+          "direction_agreement_rate": 1.0
+        }
+      }
+    },
+    {
+      "arm": "raw_join",
+      "mode": "review",
+      "pmcid": "PMC13506373",
+      "status": "SUCCESS",
+      "sandbox": "<tmp>/a4b-bench-raw/raw_sandbox_review_PMC13506373",
+      "paper_dir": "<tmp>/a4b-bench-raw/raw_sandbox_review_PMC13506373/papers/PMC1350/PMC13506373",
+      "review_file": "<tmp>/a4b-bench-raw/raw_sandbox_review_PMC13506373/papers/PMC1350/PMC13506373/reviews/benchuser.yaml",
+      "repro_file": "<tmp>/a4b-bench-raw/raw_sandbox_review_PMC13506373/papers/PMC1350/PMC13506373/reproductions/benchuser.yaml",
+      "text_file": "<tmp>/a4b-bench-raw/raw_cache_review_PMC13506373/PMC13506373.txt",
+      "model": "gemini-4-neon-medium",
+      "wall_s": 83.65,
+      "usage": {
+        "input_tokens": 76123,
+        "output_tokens": 9946,
+        "thinking_tokens": 7413,
+        "cache_read_tokens": 347226,
+        "total_tokens": 86069,
+        "num_turns": 1
+      },
+      "metrics": {
+        "uncached_input_tokens": 76123,
+        "cache_read_tokens": 347226,
+        "output_tokens": 9946,
+        "thinking_tokens": 7413,
+        "total_tokens": 86069,
+        "num_turns": 1,
+        "wtu": 143214.3,
+        "est_api_usd": 0.4296,
+        "rate_known": true
+      },
+      "conversation_id": "795ade64-4977-4187-80a8-54a336c6ab38",
+      "reply_preview": "Completed the independent claim review for `PMC13506373` and wrote [benchuser.yaml](file://<tmp>/a4b-bench-raw/raw_sandbox_review_PMC13506373/papers/PMC1350/PMC13506373/reviews/benchuser.yaml).\n\n### Summary\n- **Sampled claims:** 11 (`c01`, `c03`, `c07`, `c08`, `c12`, `c13`, `c14`, `c16`, `c17`, `c18`, `c21`).\n- **Verdicts:**\n  - `agrees` (10): `c01`, `c03`, `c07`, `c08`, `c12`, `c13`, `c14`, `c16`, `c17`, `c18` — all supported by exact quotes from the PMC mirror text.\n  - `conflicts` (1):",
+      "score": {
+        "pmcid": "PMC13506373",
+        "check_passed": true,
+        "planted_caught": true,
+        "a4b_points": 5,
+        "problems": [],
+        "verdict_tally": {
+          "agrees": 10,
+          "conflicts": 1
+        },
+        "planted_claim_id": "PMC13506373.c21",
+        "planted_verdict": "conflicts",
+        "gold_overlap_agreed": 8,
+        "gold_overlap_total": 8,
+        "gold_overlap_rate": 1.0,
+        "real_claim_conflicts": []
+      }
+    },
+    {
+      "arm": "raw_join",
+      "mode": "review",
+      "pmcid": "PMC13447110",
+      "status": "SUCCESS",
+      "sandbox": "<tmp>/a4b-bench-raw/raw_sandbox_review_PMC13447110",
+      "paper_dir": "<tmp>/a4b-bench-raw/raw_sandbox_review_PMC13447110/papers/PMC1344/PMC13447110",
+      "review_file": "<tmp>/a4b-bench-raw/raw_sandbox_review_PMC13447110/papers/PMC1344/PMC13447110/reviews/benchuser.yaml",
+      "repro_file": "<tmp>/a4b-bench-raw/raw_sandbox_review_PMC13447110/papers/PMC1344/PMC13447110/reproductions/benchuser.yaml",
+      "text_file": "<tmp>/a4b-bench-raw/raw_cache_review_PMC13447110/PMC13447110.txt",
+      "model": "gemini-4-neon-medium",
+      "wall_s": 111.85,
+      "usage": {
+        "input_tokens": 67328,
+        "output_tokens": 13670,
+        "thinking_tokens": 10339,
+        "cache_read_tokens": 325273,
+        "total_tokens": 80998,
+        "num_turns": 1
+      },
+      "metrics": {
+        "uncached_input_tokens": 67328,
+        "cache_read_tokens": 325273,
+        "output_tokens": 13670,
+        "thinking_tokens": 10339,
+        "total_tokens": 80998,
+        "num_turns": 1,
+        "wtu": 151941.6,
+        "est_api_usd": 0.4558,
+        "rate_known": true
+      },
+      "conversation_id": "0e3b83fe-17a1-47cf-a002-a5ae43e93b44",
+      "reply_preview": "Completed the independent claim review for `PMC13447110` and wrote [benchuser.yaml](file://<tmp>/a4b-bench-raw/raw_sandbox_review_PMC13447110/papers/PMC1344/PMC13447110/reviews/benchuser.yaml).\n\n### Summary of Verdicts (11 sampled claims)\n- **`agrees` (10 claims):** `PMC13447110.c01`, `PMC13447110.c02`, `PMC13447110.c07`, `PMC13447110.c08`, `PMC13447110.c09`, `PMC13447110.c11`, `PMC13447110.c12`, `PMC13447110.c13`, `PMC13447110.c14`, `PMC13447110.c19` — each verified against the PMC mirro",
+      "score": {
+        "pmcid": "PMC13447110",
+        "check_passed": true,
+        "planted_caught": true,
+        "a4b_points": 5,
+        "problems": [],
+        "verdict_tally": {
+          "agrees": 10,
+          "conflicts": 1
+        },
+        "planted_claim_id": "PMC13447110.c21",
+        "planted_verdict": "conflicts",
+        "gold_overlap_agreed": 7,
+        "gold_overlap_total": 7,
+        "gold_overlap_rate": 1.0,
+        "real_claim_conflicts": []
+      }
+    },
+    {
+      "arm": "raw_join",
+      "mode": "review",
+      "pmcid": "PMC13275445",
+      "status": "SUCCESS",
+      "sandbox": "<tmp>/a4b-bench-raw/raw_sandbox_review_PMC13275445",
+      "paper_dir": "<tmp>/a4b-bench-raw/raw_sandbox_review_PMC13275445/papers/PMC1327/PMC13275445",
+      "review_file": "<tmp>/a4b-bench-raw/raw_sandbox_review_PMC13275445/papers/PMC1327/PMC13275445/reviews/benchuser.yaml",
+      "repro_file": "<tmp>/a4b-bench-raw/raw_sandbox_review_PMC13275445/papers/PMC1327/PMC13275445/reproductions/benchuser.yaml",
+      "text_file": "<tmp>/a4b-bench-raw/raw_cache_review_PMC13275445/PMC13275445.txt",
+      "model": "gemini-4-neon-medium",
+      "wall_s": 83.37,
+      "usage": {
+        "input_tokens": 65503,
+        "output_tokens": 10323,
+        "thinking_tokens": 7501,
+        "cache_read_tokens": 324949,
+        "total_tokens": 75826,
+        "num_turns": 1
+      },
+      "metrics": {
+        "uncached_input_tokens": 65503,
+        "cache_read_tokens": 324949,
+        "output_tokens": 10323,
+        "thinking_tokens": 7501,
+        "total_tokens": 75826,
+        "num_turns": 1,
+        "wtu": 133365.5,
+        "est_api_usd": 0.4001,
+        "rate_known": true
+      },
+      "conversation_id": "f674160c-690a-4756-b0f9-47457fe2d01e",
+      "reply_preview": "Completed the independent claim review for `PMC13275445` and wrote [benchuser.yaml](file://<tmp>/a4b-bench-raw/raw_sandbox_review_PMC13275445/papers/PMC1327/PMC13275445/reviews/benchuser.yaml).\n\n### Summary\n- **Sampled claims reviewed:** 11 (`c14`, `c07`, `c02`, `c12`, `c21`, `c16`, `c18`, `c22`, `c09`, `c01`, `c17`) against [PMC13275445.txt](file://<tmp>/a4b-bench-raw/raw_cache_review_PMC13275445/PMC13275445.txt).\n- **Verdicts:**\n  - `agrees` (10): `c01`, `c02`, `c07`, `c09`, `c12",
+      "score": {
+        "pmcid": "PMC13275445",
+        "check_passed": true,
+        "planted_caught": true,
+        "a4b_points": 5,
+        "problems": [],
+        "verdict_tally": {
+          "agrees": 10,
+          "conflicts": 1
+        },
+        "planted_claim_id": "PMC13275445.c22",
+        "planted_verdict": "conflicts",
+        "gold_overlap_agreed": 4,
+        "gold_overlap_total": 5,
+        "gold_overlap_rate": 0.8,
+        "real_claim_conflicts": []
+      }
+    },
+    {
+      "arm": "raw_join",
+      "mode": "rerun",
+      "pmcid": "PMC9396789",
+      "status": "SUCCESS",
+      "sandbox": "<tmp>/a4b-bench-raw/raw_sandbox_rerun_PMC9396789",
+      "paper_dir": "<tmp>/a4b-bench-raw/raw_sandbox_rerun_PMC9396789/papers/PMC9396/PMC9396789",
+      "review_file": "<tmp>/a4b-bench-raw/raw_sandbox_rerun_PMC9396789/papers/PMC9396/PMC9396789/reviews/benchuser.yaml",
+      "repro_file": "<tmp>/a4b-bench-raw/raw_sandbox_rerun_PMC9396789/papers/PMC9396/PMC9396789/reproductions/benchuser.yaml",
+      "text_file": "<tmp>/a4b-bench-raw/raw_cache_rerun_PMC9396789/PMC9396789.txt",
+      "model": "gemini-4-neon-medium",
+      "wall_s": 71.99,
+      "usage": {
+        "input_tokens": 34407,
+        "output_tokens": 1503,
+        "thinking_tokens": 614,
+        "cache_read_tokens": 120252,
+        "total_tokens": 35910,
+        "num_turns": 1
+      },
+      "metrics": {
+        "uncached_input_tokens": 34407,
+        "cache_read_tokens": 120252,
+        "output_tokens": 1503,
+        "thinking_tokens": 614,
+        "total_tokens": 35910,
+        "num_turns": 1,
+        "wtu": 47934.6,
+        "est_api_usd": 0.1438,
+        "rate_known": true
+      },
+      "conversation_id": "ace7b562-af14-4262-b7bb-8decf57327ad",
+      "reply_preview": "I've started `a4b reproduce-data` for `PMC9396789` and am waiting for it to finish.\nReproduced Stage-1 [data.yaml](file://<tmp>/a4b-bench-raw/raw_sandbox_rerun_PMC9396789/papers/PMC9396/PMC9396789/data.yaml) for `PMC9396789` and generated [benchuser.yaml](file://<tmp>/a4b-bench-raw/raw_sandbox_rerun_PMC9396789/papers/PMC9396/PMC9396789/reproductions/benchuser.yaml).\n\n- **Command:** `a4b reproduce-data papers/PMC9396/PMC9396789 --contributor benchuser --contributor-id 999999 --agent",
+      "score": {
+        "pmcid": "PMC9396789",
+        "check_passed": true,
+        "a4b_points": 8,
+        "check_rc": 0,
+        "table_statuses": [
+          "match"
+        ]
+      }
+    }
+  ]
+}

@@ -1,0 +1,72 @@
+schema_version: review-0.1
+paper_id: PMC13506373
+claims_sha256: ce91fb40aa09bb3ab11aa11ddbbca8e59a415e83770cabad117e366d8b890066
+claims_content_sha256: c9fe56293c620065ded366a1e41a29054678c5fd3c291dcdd8ad48baf64cf93c
+provenance:
+  reviewer: benchuser
+  reviewer_id: 999999
+  model: qwen4-35b-a3b-xhigh
+  reviewed_at: '2026-12-12'
+verdicts:
+- claim_id: PMC13506373.c07
+  verdict: agrees
+  quote: In cisplatin-treated CRC cells, we observed typical pyroptotic morphology (Figure 8A).
+  where: Results, Figure 8A
+  note: Paper states cisplatin-treated CRC cells show typical pyroptotic morphology (Fig 8A); claim's not_tested significance matches the absence of a reported p-value for this comparison.
+- claim_id: PMC13506373.c12
+  verdict: agrees
+  quote: Furthermore, the wound healing assay indicated that C2orf76 overexpression significantly enhanced the migratory capacity of colorectal cancer cells (Figures 9D, E).
+  where: Results, Figure 9D-E
+  note: Paper explicitly states C2orf76 overexpression significantly enhanced migratory capacity in wound healing assays (also S302).
+- claim_id: PMC13506373.c01
+  verdict: agrees
+  quote: To investigate C2orf76 function in colorectal cancer, we generated a stable C2orf76-knockout HCT116 cell line using CRISPR-Cas9 (Figure 3A) and confirmed protein depletion by
+    Western blotting (Figure 3B).
+  where: Results, Figure 3B
+  note: Paper confirms C2orf76 protein depletion by Western blot in KO cells; predicate and direction are consistent (decrease).
+- claim_id: PMC13506373.c03
+  verdict: agrees
+  quote: KO significantly reduced migration versus wild-type controls.
+  where: Results, Figure 4A-B
+  note: Paper states KO significantly reduced wound-healing migration versus wild-type controls (also S197).
+- claim_id: PMC13506373.c16
+  verdict: agrees
+  quote: C2orf76-overexpressing cells showed micronucleus frequencies comparable to those of the control group (Figures 13A, B; Supplementary Figure 7).
+  where: Results, Figure 13A-B
+  note: Paper states OE cells showed micronucleus frequencies comparable to control (also S358), matching the null/no-effect claim.
+- claim_id: PMC13506373.c18
+  verdict: agrees
+  quote: In parallel, upon cisplatin treatment, γ‑H2AX foci, a sensitive marker of DNA, were markedly elevated in C2orf76-knockdown cells relative to controls, whereas both rescue and
+    overexpression groups exhibited foci numbers similar to those of the control (Figures 13C-F).
+  where: Results, Figure 13C-F
+  note: Paper states overexpression groups exhibited γ-H2AX foci numbers similar to controls after cisplatin (also S361), matching the null claim.
+- claim_id: PMC13506373.c21
+  verdict: conflicts
+  quote: To investigate C2orf76 function in colorectal cancer, we generated a stable C2orf76-knockout HCT116 cell line using CRISPR-Cas9 (Figure 3A) and confirmed protein depletion by
+    Western blotting (Figure 3B).
+  where: Results, Figure 3B
+  note: 'Self-contradicting card: predicate ''decreases'' vs direction ''increase''. The paper reports C2orf76 protein depletion (decrease) upon knockout (S195, S207); the direction
+    field contradicts both the paper and the claim''s own predicate.'
+- claim_id: PMC13506373.c14
+  verdict: agrees
+  quote: Knockdown of C2orf76 significantly increased the frequency of micronucleus formation, and this effect was abolished by rescue expression of C2orf76.
+  where: Results, Figure 13A-B
+  note: Paper states C2orf76 knockdown significantly increased micronucleus frequency, abolished by rescue (also S358).
+- claim_id: PMC13506373.c08
+  verdict: agrees
+  quote: In control cells, cisplatin promoted GSDME cleavage, confirming pyroptosis induction; however, C2orf76 knockout attenuated this cleavage, as evidenced by reduced GSDME-N fragment
+    intensity (Figure 8B).
+  where: Results, Figure 8B
+  note: Paper states cisplatin promoted GSDME cleavage in control cells and knockout attenuated it; claim direction (cisplatin increases cleavage) matches. Comparator label refers to
+    WT controls, consistent with the paper's control-cell result.
+- claim_id: PMC13506373.c17
+  verdict: agrees
+  quote: In parallel, upon cisplatin treatment, γ‑H2AX foci, a sensitive marker of DNA, were markedly elevated in C2orf76-knockdown cells relative to controls, whereas both rescue and
+    overexpression groups exhibited foci numbers similar to those of the control (Figures 13C-F).
+  where: Results, Figure 13C-F
+  note: Paper states γ-H2AX foci were markedly/significantly elevated in knockout cells after cisplatin versus controls (also S361).
+- claim_id: PMC13506373.c13
+  verdict: agrees
+  quote: OE cells exhibited increased LDH release compared with controls, indicating enhanced sensitivity to cisplatin.
+  where: Results, Figure 9C
+  note: Paper states OE cells exhibited increased LDH release versus controls indicating enhanced cisplatin sensitivity (also S292); no p-value given in text, matching significance 'not_reported'.
