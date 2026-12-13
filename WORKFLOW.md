@@ -11,11 +11,11 @@ A token-efficient, model-switch-safe workspace and A/B benchmark toolkit for con
 - `scripts/a4b_builder.py` — deterministic Format 0.4 compiler: auto-generates `paper.yaml` from PMC XML metadata, resolves canonical ontology IDs in one in-process `a4b.registry.Registry` load, grounds `sentence_ids` to exact verbatim quotes (`open_access_reuse`) or `sentence_sha256`+`short_anchor` (`free_to_read_no_reuse`/`closed_access`), normalizes Format 0.4 schema traps, runs `a4b check-paper` / `a4b check-review` / `a4b reproduce-data` + `a4b check-data`.
 - `scripts/agy_cli.py`, `scripts/claude_cli.py`, `scripts/local_llm.py` — bare headless reader backends (Gemini via `agy -p`, Claude via `claude -p`, local LM Studio headless `llama-server` auto-launch via `~/.lmstudio/extensions/backends/` without opening the LM Studio GUI app, and MTPLX).
 - `scripts/helper.py` — safe, logged CLI wrappers (`check-a4b`, `check-local`, `prep`, `build`, `review-prep`, `review-build`, `rerun`, `stats`, plus consent-gated PR helpers).
-- `scripts/run_a4b.py` — headless runner supporting `--mode curate|review|rerun|batch` (auto-mixing 1 review per 3–4 papers per `join.txt`) with surgical 1-2 turn repair, plus `--keep-server`, `--no-launch`, and `--allow-sleep` for local backends.
+- `scripts/run_a4b.py`, `scripts/a4b_loop.py` — headless runner supporting `--mode curate|review|rerun|loop` (autonomous split-model loop mixing 3 curations per 1 local review + optional 0-token reruns, PR spacing, `state/stop_requested`, `--max-cost-usd` budget cap, circuit breaker, and `state/loop_status.json`) with surgical 1-2 turn repair, plus `--keep-server`, `--no-launch`, and `--allow-sleep` for local backends.
 - `scripts/run_a4b_workflow.py` — Antigravity App `run_workflow` script (fresh agent per paper/review using `helper.py` + compact rubrics).
 - `scripts/benchmark.py` — Cost-Weighted Token Units (`WTU = uncached_in + 0.05*cache_read + 5.0*output`) and API-equivalent USD reporter.
 - `scripts/a4b_kit.py`, `scripts/a4b_hard_eval.py`, `scripts/a4b_model_compare.py` — offline A/B benchmark suites (`run_a4b.py` vs. raw `join.txt` and 3-model local-vs-cloud comparison with blinded Neon `xhigh` audit).
-- `tests/` — offline unit test suite (16 tests; no network, no LLM calls).
+- `tests/` — offline unit test suite (24 tests; no network, no LLM calls).
 - `docs/RESULTS.md` — full measured A/B and 3-model benchmark analysis.
 - `results/` — raw sanitized benchmark JSON/JSONL logs, blinded Gemini 4 Neon (`xhigh`) audit, and generated Format 0.4 YAML outputs (indexed in `results/README.md`).
 

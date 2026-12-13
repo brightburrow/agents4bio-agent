@@ -608,8 +608,8 @@ def run_review_one(
 
 def main(argv: list[str] | None = None) -> int:
     ap = argparse.ArgumentParser(description="Headless token-efficient runner for Agents for Biology")
-    ap.add_argument("--mode", required=True, choices=("curate", "review", "rerun"))
-    ap.add_argument("--pmcid", required=True)
+    ap.add_argument("--mode", required=True, choices=("curate", "review", "rerun", "loop"))
+    ap.add_argument("--pmcid", default="", help="Required for curate/review/rerun; omitted for loop")
     ap.add_argument("--backend", default="agy", choices=BACKENDS)
     ap.add_argument("--model", default="")
     ap.add_argument("--effort", default="")
@@ -624,11 +624,61 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--keep-server", action="store_true", help="Leave an auto-launched local server running on exit")
     ap.add_argument("--no-launch", action="store_true", help="Never auto-launch a local server if none is answering")
     ap.add_argument("--allow-sleep", action="store_true", help="Do not hold macOS caffeinate during local runs")
+    # Autonomous loop options (--mode loop)
+    ap.add_argument("--curate-backend", default="", choices=("",) + BACKENDS, help="Loop curation backend (default from config: agy)")
+    ap.add_argument("--curate-model", default="", help="Loop curation model (default from config: gemini-4-hydrogen)")
+    ap.add_argument("--curate-effort", default="", help="Loop curation effort (default from config: medium)")
+    ap.add_argument("--review-backend", default="", choices=("",) + BACKENDS, help="Loop review backend (default from config: lmstudio)")
+    ap.add_argument("--review-model", default="", help="Loop review model override")
+    ap.add_argument("--review-effort", default="", help="Loop review effort (default from config: xhigh)")
+    ap.add_argument("--only", default="", choices=("", "curate", "review", "rerun"), help="Restrict loop to one task kind")
+    ap.add_argument("--review-every", type=int, default=None, help="Run 1 review every N curated papers (default: 3)")
+    ap.add_argument("--no-reruns", action="store_true", help="Disable opportunistic 0-token Stage-1 data reruns in loop")
+    ap.add_argument("--max-units", type=int, default=None, help="Stop after N completed tasks (0 = unlimited)")
+    ap.add_argument("--max-cost-usd", type=float, default=None, help="Stop once estimated cloud API cost reaches $X (0 = unlimited)")
+    ap.add_argument("--max-consecutive-failures", type=int, default=None, help="Circuit breaker threshold (default: 3)")
+    ap.add_argument("--min-words", type=int, default=None, help="Skip abstract-only curations below N words (default: 500)")
+    ap.add_argument("--allow-abstract-only", action="store_true", help="Allow curating abstract-only preprints (< 500 words)")
+    ap.add_argument("--pr-spacing", type=int, default=None, help="Minimum seconds between live PR submissions (default: 65)")
     ap.add_argument("--config", default="")
     args = ap.parse_args(argv)
 
     cfg = a4b_env.load_config(args.config)
     repo = a4b_env.resolve_repo_dir(cfg)
+
+    if args.mode == "loop":
+        import a4b_loop
+        try:
+            summary = a4b_loop.run_loop(
+                cfg=cfg,
+                curate_backend=args.curate_backend,
+                curate_model=args.curate_model,
+                curate_effort=args.curate_effort,
+                review_backend=args.review_backend,
+                review_model=args.review_model,
+                review_effort=args.review_effort,
+                only_kind=args.only,
+                include_reruns=False if args.no_reruns else None,
+                review_every_n=args.review_every,
+                max_units=args.max_units,
+                max_cost_usd=args.max_cost_usd,
+                max_consecutive_failures=args.max_consecutive_failures,
+                min_curate_words=0 if args.allow_abstract_only else args.min_words,
+                pr_spacing_seconds=args.pr_spacing,
+                dry_run=args.dry_run,
+                keep_server=args.keep_server,
+                allow_launch=not args.no_launch,
+                allow_sleep=args.allow_sleep,
+                log=lambda m: print(m, file=sys.stderr, flush=True),
+            )
+        except RuntimeError as exc:
+            print(f"ERROR: {exc}", file=sys.stderr)
+            return 2
+        print(json.dumps(summary, indent=2))
+        return 0 if summary.get("stop_reason") in ("stop_requested", "max_units_reached", "max_cost_usd_reached", "queue_empty") else 1
+
+    if not args.pmcid:
+        ap.error("--pmcid is required for curate, review, and rerun modes")
 
     if args.mode == "rerun":
         pdir = Path(args.paper_dir) if args.paper_dir else (repo / "papers" / args.pmcid[:7] / args.pmcid)

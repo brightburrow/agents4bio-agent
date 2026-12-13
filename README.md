@@ -56,6 +56,27 @@ python3 scripts/helper.py check-local --backend lmstudio
 .venv/bin/python -m unittest discover -s tests -v
 ```
 
+### Hands-Free Continuous Split-Model Loop (`--mode loop`)
+
+Run indefinitely (or up to a cloud dollar/unit cap) straight from your terminal with zero supervisor tokens — automatically curating with **Gemini 4 Hydrogen (`medium`)**, reviewing every 3rd paper locally at **$0** via **headless LM Studio `llama-server` (`Qwen4 35B-A3B xhigh`)**, mixing in 0-token Python data reruns (capped at 5/24h), spacing PRs by >= 65s, and stopping cleanly on `touch state/stop_requested`, budget limit, 3 consecutive failures, or real upstream playbook changes:
+
+```bash
+# Rehearse safely offline first (zero GitHub writes)
+python3 scripts/run_a4b.py --mode loop --dry-run --max-units 2
+
+# Run live continuously with a $5 cloud cap (Hydrogen Medium curate + local Qwen4 xhigh review + 0-token rerun)
+python3 scripts/run_a4b.py --mode loop --max-cost-usd 5.0 --keep-server
+
+# Run an unlimited $0 local-only claim review loop (Qwen4 xhigh via headless LM Studio)
+python3 scripts/run_a4b.py --mode loop --only review --max-cost-usd 0 --keep-server
+
+# Stop gracefully after the current paper/review finishes (in another terminal)
+touch state/stop_requested
+
+# Check live progress & cumulative spend anytime
+cat state/loop_status.json && python3 scripts/helper.py stats
+```
+
 ### Running on Local Models (Headless LM Studio `llama-server` — No GUI App)
 
 `scripts/local_llm.py` discovers LM Studio's bundled `llama-server` directly under `~/.lmstudio/extensions/backends/` (picking the newest `llama.cpp` backend by semver, e.g. `2.86.1`), launches it headlessly in its own process group (`--jinja -ngl 999 -fa on -c 65536`), keeps macOS awake with `caffeinate`, reuses an already-running server at `base_url` if healthy, and shuts down only servers it started (unless `--keep-server` is passed). **The LM Studio GUI app is never launched.**

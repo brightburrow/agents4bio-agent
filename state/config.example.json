@@ -11,14 +11,14 @@
   "default_backend": "agy",
   "a4b_routing": {
     "curate_agy": {
-      "model": "gemini-4-neon",
+      "model": "gemini-4-hydrogen",
       "effort": "medium",
-      "reported_model": "gemini-4-neon-medium"
+      "reported_model": "gemini-4-hydrogen-medium"
     },
     "review_agy": {
       "model": "gemini-4-neon",
-      "effort": "medium",
-      "reported_model": "gemini-4-neon-medium"
+      "effort": "low",
+      "reported_model": "gemini-4-neon-low"
     },
     "curate_claude": {
       "model": "claude-sonnet-5-5",
@@ -30,6 +30,23 @@
       "effort": "medium",
       "reported_model": "claude-sonnet-5-5"
     }
+  },
+  "loop": {
+    "curate_backend": "agy",
+    "curate_model": "gemini-4-hydrogen",
+    "curate_effort": "medium",
+    "review_backend": "lmstudio",
+    "review_model": "",
+    "review_effort": "xhigh",
+    "include_reruns": true,
+    "review_every_n_papers": 3,
+    "max_units": 0,
+    "max_cost_usd": 5.0,
+    "max_consecutive_failures": 3,
+    "min_curate_words": 500,
+    "pr_spacing_seconds": 65,
+    "idle_sleep_seconds": 120,
+    "max_reruns_per_24h": 5
   },
   "local_servers": {
     "lmstudio": {

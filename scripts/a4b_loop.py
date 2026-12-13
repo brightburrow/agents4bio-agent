@@ -1,0 +1,825 @@
+#!/usr/bin/env python3
+"""Autonomous split-model continuous loop runner for Agents for Biology (`--mode loop`).
+
+Designed to run hands-free for hours or overnight directly in a terminal with zero supervisor
+tokens, combining:
+  - Cloud curation (default: Gemini 4 Hydrogen medium via `agy -p`)
+  - Local $0 claim reviews (default: Qwen4 35B-A3B xhigh via headless LM Studio `llama-server`)
+  - Optional 0-token Stage-1 data reruns (`a4b reproduce-data`, respecting the 5/24h upstream cap)
+
+Built-in safety rails:
+  - Requires `owner_approved: true` in `state/config.json` (unless `--dry-run`)
+  - Checks `state/stop_requested` before every task and during sleeps (graceful stop)
+  - Verifies upstream playbook content SHA-256 (`a4b_env.check_upstream_pin`) before starting & periodically
+  - Hard budget cap (`--max-cost-usd`), unit cap (`--max-units`, 0 = unlimited), and circuit breaker
+    (`--max-consecutive-failures`)
+  - Strict staged-file whitelist before every `git commit` + automatic PR spacing (>= 65s)
+  - Clean desk lease management (`a4b beat` / `a4b release`) and git cleanup on skip/failure
+"""
+
+from __future__ import annotations
+
+import datetime
+import json
+import os
+from pathlib import Path
+import re
+import shutil
+import subprocess
+import sys
+import tempfile
+import time
+from typing import Any
+
+HERE = Path(__file__).resolve().parent
+if str(HERE) not in sys.path:
+    sys.path.insert(0, str(HERE))
+
+import a4b_builder  # noqa: E402
+import a4b_env  # noqa: E402
+import local_llm  # noqa: E402
+
+STOP_FILE = a4b_env.STATE_DIR / "stop_requested"
+STATUS_FILE = a4b_env.STATE_DIR / "loop_status.json"
+UPSTREAM_REPO = "Harlan144/Agents4Bio"
+
+
+def default_loop_settings(cfg: dict[str, Any]) -> dict[str, Any]:
+    raw = dict(cfg.get("loop") or {})
+    curate_agy = (cfg.get("a4b_routing") or {}).get("curate_agy") or {}
+    return {
+        "curate_backend": str(raw.get("curate_backend") or "agy"),
+        "curate_model": str(raw.get("curate_model") or curate_agy.get("model") or "gemini-4-hydrogen"),
+        "curate_effort": str(raw.get("curate_effort") or curate_agy.get("effort") or "medium"),
+        "review_backend": str(raw.get("review_backend") or "lmstudio"),
+        "review_model": str(raw.get("review_model") or ""),
+        "review_effort": str(raw.get("review_effort") or "xhigh"),
+        "include_reruns": bool(raw.get("include_reruns", True)),
+        "review_every_n_papers": int(raw.get("review_every_n_papers") or cfg.get("review_every_n_papers") or 3),
+        "max_units": int(raw.get("max_units", 0)),
+        "max_cost_usd": float(raw.get("max_cost_usd", 5.0)),
+        "max_consecutive_failures": int(raw.get("max_consecutive_failures", 3)),
+        "min_curate_words": int(raw.get("min_curate_words", 500)),
+        "pr_spacing_seconds": int(raw.get("pr_spacing_seconds") or cfg.get("pr_spacing_seconds") or 65),
+        "idle_sleep_seconds": int(raw.get("idle_sleep_seconds", 120)),
+        "max_reruns_per_24h": int(raw.get("max_reruns_per_24h", 5)),
+    }
+
+
+def choose_next_kind(
+    *,
+    curates_since_review: int,
+    review_every_n: int,
+    only_kind: str = "",
+    try_rerun_next: bool = False,
+    include_reruns: bool = True,
+    reruns_last_24h: int = 0,
+    max_reruns_per_24h: int = 5,
+) -> str:
+    """Deterministic task-mix scheduler: N curates -> 1 review -> optional 0-token rerun."""
+    if only_kind in ("curate", "review", "rerun"):
+        return only_kind
+    if try_rerun_next and include_reruns and reruns_last_24h < max_reruns_per_24h:
+        return "rerun"
+    if review_every_n > 0 and curates_since_review >= review_every_n:
+        return "review"
+    return "curate"
+
+
+def verify_staged_paths(staged: list[str], *, mode: str, pmcid: str, login: str) -> list[str]:
+    """Return a list of policy violations if staged git paths stray outside the single allowed target."""
+    shard = pmcid[:7]
+    prefix = f"papers/{shard}/{pmcid}/"
+    login_low = login.lower()
+    if mode == "curate":
+        allowed = {f"{prefix}paper.yaml", f"{prefix}experiments.yaml", f"{prefix}claims.yaml"}
+        required = set(allowed)
+    elif mode == "review":
+        allowed = {f"{prefix}reviews/{login_low}.yaml"}
+        required = set(allowed)
+    elif mode == "rerun":
+        allowed = {f"{prefix}reproductions/{login_low}.yaml"}
+        required = set(allowed)
+    else:
+        return [f"unknown mode {mode!r}"]
+
+    staged_set = {p.strip() for p in staged if p.strip()}
+    violations: list[str] = []
+    extra = sorted(staged_set - allowed)
+    missing = sorted(required - staged_set)
+    if extra:
+        violations.append(f"disallowed staged files: {extra}")
+    if missing:
+        violations.append(f"missing required staged files: {missing}")
+    return violations
+
+
+def stop_requested(stop_file: Path = STOP_FILE) -> bool:
+    return stop_file.is_file()
+
+
+def interruptible_sleep(seconds: float, *, stop_file: Path = STOP_FILE, poll_s: float = 2.0) -> bool:
+    """Sleep up to `seconds`, waking early if `stop_file` appears. Returns True if interrupted."""
+    end = time.monotonic() + max(0.0, seconds)
+    while True:
+        if stop_requested(stop_file):
+            return True
+        rem = end - time.monotonic()
+        if rem <= 0:
+            return False
+        time.sleep(min(poll_s, rem))
+
+
+def write_status(doc: dict[str, Any], path: Path = STATUS_FILE) -> None:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    doc["updated_at"] = datetime.datetime.now(datetime.timezone.utc).isoformat(timespec="seconds")
+    tmp = path.with_suffix(".tmp")
+    tmp.write_text(json.dumps(doc, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
+    os.replace(tmp, path)
+
+
+def _gh_token() -> str:
+    try:
+        proc = subprocess.run(["gh", "auth", "token"], capture_output=True, text=True, timeout=15)
+        return proc.stdout.strip() if proc.returncode == 0 else ""
+    except (OSError, subprocess.SubprocessError):
+        return ""
+
+
+def _desk_env(cfg: dict[str, Any]) -> dict[str, str]:
+    env = a4b_env.a4b_subprocess_env(cfg)
+    tok = _gh_token()
+    if tok:
+        env["GH_TOKEN"] = tok
+    return env
+
+
+def _run(cmd: list[str], *, cwd: Path, env: dict[str, str] | None = None, timeout: float = 120.0) -> tuple[int, str, str]:
+    try:
+        proc = subprocess.run(cmd, cwd=str(cwd), env=env, capture_output=True, text=True, timeout=timeout)
+        return proc.returncode, proc.stdout, proc.stderr
+    except subprocess.TimeoutExpired:
+        return 124, "", f"command timed out after {timeout}s"
+    except OSError as exc:
+        return 127, "", str(exc)
+
+
+def sync_upstream_main(repo: Path, *, log=print) -> bool:
+    """Ensure `vendor/Agents4Bio` is clean and fast-forwarded to `upstream/main`."""
+    _run(["git", "checkout", "-f", "main"], cwd=repo)
+    _run(["git", "reset", "--hard", "HEAD"], cwd=repo)
+    _run(["git", "clean", "-fd", "papers"], cwd=repo)
+    rc, _, err = _run(["git", "fetch", "upstream", "main", "--depth", "1"], cwd=repo, timeout=90)
+    if rc != 0:
+        log(f"[loop] git fetch upstream main failed: {err.strip()[:200]}")
+        return False
+    rc, _, err = _run(["git", "checkout", "-B", "main", "upstream/main"], cwd=repo, timeout=60)
+    if rc != 0:
+        log(f"[loop] git checkout upstream/main failed: {err.strip()[:200]}")
+        return False
+    return True
+
+
+def cleanup_branch(repo: Path, branch: str) -> None:
+    _run(["git", "checkout", "-f", "main"], cwd=repo)
+    _run(["git", "reset", "--hard", "main"], cwd=repo)
+    _run(["git", "clean", "-fd", "papers"], cwd=repo)
+    if branch and branch != "main":
+        _run(["git", "branch", "-D", branch], cwd=repo)
+
+
+def _extract_json_block(text: str) -> dict[str, Any] | None:
+    s = (text or "").strip()
+    if not s:
+        return None
+    try:
+        obj = json.loads(s)
+        return obj if isinstance(obj, dict) else None
+    except ValueError:
+        pass
+    idx = s.find("{")
+    if idx >= 0:
+        try:
+            obj = json.loads(s[idx:])
+            return obj if isinstance(obj, dict) else None
+        except ValueError:
+            pass
+    return None
+
+
+def lease_from_desk(
+    kind: str,
+    repo: Path,
+    cfg: dict[str, Any],
+    *,
+    seen_pmcids: set[str],
+    log=print,
+) -> dict[str, Any] | None:
+    """Request the next task via `a4b next`. Handles find-papers JSON fallback cleanly."""
+    a4b_bin = str(a4b_env.resolve_a4b_bin(cfg))
+    flag = "--paper" if kind == "curate" else ("--review" if kind == "review" else "--rerun")
+    cmd = [a4b_bin, "next", flag, "--json"]
+    rc, out, err = _run(cmd, cwd=repo, env=_desk_env(cfg), timeout=120)
+    data = _extract_json_block(out)
+    if rc != 0 or not data:
+        msg = (err or out).strip().splitlines()[-1] if (err or out).strip() else f"exit {rc}"
+        log(f"[loop] a4b next {flag} unavailable: {msg[:180]}")
+        return None
+
+    # Direct desk lease
+    if data.get("paper"):
+        pmcid = str(data["paper"])
+        if pmcid in seen_pmcids:
+            if data.get("lease_id"):
+                release_lease(str(data["lease_id"]), "declined", repo, cfg)
+            return None
+        return {
+            "pmcid": pmcid,
+            "title": str(data.get("title") or ""),
+            "lease_id": str(data.get("lease_id") or ""),
+            "kind": kind,
+            "playbook_formatted": str((data.get("playbook_provenance") or {}).get("formatted") or ""),
+        }
+
+    # Fallback `find-papers` JSON payload on `--paper`
+    if kind == "curate" and isinstance(data.get("papers"), list):
+        for cand in data["papers"]:
+            if not isinstance(cand, dict):
+                continue
+            pmcid = str(cand.get("pmcid") or "")
+            if not pmcid or pmcid in seen_pmcids:
+                continue
+            if cand.get("status") != "open":
+                continue
+            if cand.get("access_status") != "open_access_reuse":
+                continue
+            if cand.get("preprint"):
+                continue
+            # Check not already entered locally or in an open PR
+            if (repo / "papers" / pmcid[:7] / pmcid / "paper.yaml").is_file():
+                continue
+            if _has_any_pr(pmcid):
+                seen_pmcids.add(pmcid)
+                continue
+            return {
+                "pmcid": pmcid,
+                "title": str(cand.get("title") or ""),
+                "lease_id": "",
+                "kind": "curate",
+                "playbook_formatted": a4b_env.get_playbook_provenance("curate", cfg).get("formatted") or "",
+            }
+    return None
+
+
+def _has_any_pr(pmcid: str) -> bool:
+    rc, out, _ = _run(
+        ["gh", "pr", "list", "-R", UPSTREAM_REPO, "--state", "all", "--search", pmcid, "--json", "number"],
+        cwd=a4b_env.WORKSPACE,
+        timeout=30,
+    )
+    if rc != 0:
+        return False
+    try:
+        arr = json.loads(out)
+        return isinstance(arr, list) and len(arr) > 0
+    except ValueError:
+        return False
+
+
+def beat_and_release_lease(lease_id: str, pr_num: str, repo: Path, cfg: dict[str, Any]) -> None:
+    if not lease_id:
+        return
+    a4b_bin = str(a4b_env.resolve_a4b_bin(cfg))
+    env = _desk_env(cfg)
+    if pr_num:
+        _run([a4b_bin, "beat", lease_id, "--pr", pr_num], cwd=repo, env=env, timeout=30)
+    _run([a4b_bin, "release", lease_id, "--reason", "done"], cwd=repo, env=env, timeout=30)
+
+
+def release_lease(lease_id: str, reason: str, repo: Path, cfg: dict[str, Any]) -> None:
+    if not lease_id:
+        return
+    a4b_bin = str(a4b_env.resolve_a4b_bin(cfg))
+    _run([a4b_bin, "release", lease_id, "--reason", reason], cwd=repo, env=_desk_env(cfg), timeout=30)
+
+
+def pick_dry_run_target(kind: str, repo: Path, login: str, seen_pmcids: set[str]) -> dict[str, Any] | None:
+    """Select an eligible local paper for offline `--dry-run` testing without calling the live desk."""
+    papers_root = repo / "papers"
+    if not papers_root.is_dir():
+        return None
+    login_low = login.lower()
+    for p_yaml in sorted(papers_root.glob("PMC*/PMC*/paper.yaml")):
+        pdir = p_yaml.parent
+        pmcid = pdir.name
+        if pmcid in seen_pmcids:
+            continue
+        txt = p_yaml.read_text(encoding="utf-8", errors="replace")
+        if f"contributor: {login_low}" in txt.lower():
+            continue
+        if kind == "review":
+            if "access_status: open_access_reuse" not in txt:
+                continue
+            revs = list((pdir / "reviews").glob("*.yaml")) if (pdir / "reviews").is_dir() else []
+            if len(revs) >= 2 or (pdir / "reviews" / f"{login_low}.yaml").is_file():
+                continue
+            return {"pmcid": pmcid, "title": "", "lease_id": "", "kind": "review", "playbook_formatted": ""}
+        if kind == "rerun":
+            if not (pdir / "data.yaml").is_file():
+                continue
+            if (pdir / "reproductions" / f"{login_low}.yaml").is_file():
+                continue
+            return {"pmcid": pmcid, "title": "", "lease_id": "", "kind": "rerun", "playbook_formatted": ""}
+        if kind == "curate":
+            if "access_status: open_access_reuse" not in txt:
+                continue
+            return {"pmcid": pmcid, "title": "", "lease_id": "", "kind": "curate", "playbook_formatted": ""}
+    return None
+
+
+def _build_review_pr_body(pmcid: str, res: dict[str, Any], playbook_line: str) -> str:
+    tally = res.get("verdict_tally") or {}
+    parts = [f"{v} `{k}`" for k, v in sorted(tally.items())]
+    summary = ", ".join(parts) or "completed"
+    return (
+        f"Paper: {pmcid}\n"
+        f"Agent: {res.get('backend') or 'lmstudio'}\n"
+        f"Model: {res.get('model') or 'unknown'}\n"
+        f"Playbook: {playbook_line}\n\n"
+        f"Independent claim review of {res.get('sampled_count', 0)} sampled claims ({summary}), "
+        "validated with `a4b check-review` (`RESULT: passed`).\n"
+    )
+
+
+def _build_rerun_pr_body(pmcid: str, playbook_line: str) -> str:
+    return (
+        f"Paper: {pmcid}\n"
+        "Agent: agents4bio-agent\n"
+        "Model: deterministic-python\n"
+        f"Playbook: {playbook_line}\n\n"
+        "Deterministic Stage-1 `data.yaml` reproduction receipt validated with `a4b check-data`.\n"
+    )
+
+
+def _commit_push_open_pr(
+    *,
+    repo: Path,
+    branch: str,
+    mode: str,
+    pmcid: str,
+    login: str,
+    title: str,
+    body_path: Path,
+    add_path: str,
+    last_pr_ts: float,
+    pr_spacing_s: int,
+    stop_file: Path,
+    log=print,
+) -> tuple[bool, str, str, float]:
+    """Stage, whitelist-verify, commit, space PRs, push branch, and open PR. Returns (ok, pr_url, err, new_pr_ts)."""
+    rc, _, err = _run(["git", "add", add_path], cwd=repo)
+    if rc != 0:
+        return False, "", f"git add failed: {err.strip()}", last_pr_ts
+
+    rc, staged_out, _ = _run(["git", "diff", "--cached", "--name-only"], cwd=repo)
+    if rc != 0:
+        return False, "", "git diff --cached failed", last_pr_ts
+    violations = verify_staged_paths(staged_out.splitlines(), mode=mode, pmcid=pmcid, login=login)
+    if violations:
+        return False, "", "; ".join(violations), last_pr_ts
+
+    commit_msg = f"{pmcid}: {title[:72]}" if mode == "curate" else (
+        f"{pmcid}: claim review" if mode == "review" else f"{pmcid}: data reproduction receipt"
+    )
+    rc, _, err = _run(["git", "commit", "-m", commit_msg], cwd=repo)
+    if rc != 0:
+        return False, "", f"git commit failed: {err.strip()}", last_pr_ts
+
+    # Enforce PR spacing before opening the next PR
+    if last_pr_ts > 0 and pr_spacing_s > 0:
+        wait_s = pr_spacing_s - (time.time() - last_pr_ts)
+        if wait_s > 1:
+            log(f"[loop] Respecting PR spacing: waiting {wait_s:.0f}s before pushing {pmcid}...")
+            if interruptible_sleep(wait_s, stop_file=stop_file):
+                return False, "", "stop_requested during PR spacing", last_pr_ts
+
+    rc, _, err = _run(["git", "push", "-u", "origin", branch], cwd=repo, timeout=90)
+    if rc != 0:
+        return False, "", f"git push failed: {err.strip()}", last_pr_ts
+
+    pr_title = f"{pmcid}: {title[:110]}" if (mode == "curate" and title) else (
+        f"{pmcid}: claim review" if mode == "review" else f"{pmcid}: data rerun"
+    )
+    rc, pr_out, err = _run(
+        [
+            "gh", "pr", "create",
+            "--repo", UPSTREAM_REPO,
+            "--head", f"{login}:{branch}",
+            "--title", pr_title,
+            "--body-file", str(body_path),
+        ],
+        cwd=repo,
+        timeout=60,
+    )
+    if rc != 0:
+        return False, "", f"gh pr create failed: {err.strip()}", last_pr_ts
+    pr_url = pr_out.strip().splitlines()[-1].strip()
+    return True, pr_url, "", time.time()
+
+
+def run_loop(
+    *,
+    cfg: dict[str, Any],
+    curate_backend: str = "",
+    curate_model: str = "",
+    curate_effort: str = "",
+    review_backend: str = "",
+    review_model: str = "",
+    review_effort: str = "",
+    only_kind: str = "",
+    include_reruns: bool | None = None,
+    review_every_n: int | None = None,
+    max_units: int | None = None,
+    max_cost_usd: float | None = None,
+    max_consecutive_failures: int | None = None,
+    min_curate_words: int | None = None,
+    pr_spacing_seconds: int | None = None,
+    idle_sleep_seconds: int | None = None,
+    dry_run: bool = False,
+    keep_server: bool = False,
+    allow_launch: bool = True,
+    allow_sleep: bool = False,
+    stop_file: Path = STOP_FILE,
+    status_file: Path = STATUS_FILE,
+    log=print,
+) -> dict[str, Any]:
+    """Run the autonomous split-model loop until stop_file, budget, max_units, or circuit breaker."""
+    import run_a4b  # local import avoids circular import at module load
+
+    s = default_loop_settings(cfg)
+    c_backend = curate_backend or s["curate_backend"]
+    c_model = curate_model or s["curate_model"]
+    c_effort = curate_effort or s["curate_effort"]
+    r_backend = review_backend or s["review_backend"]
+    r_model = review_model or s["review_model"]
+    r_effort = review_effort or s["review_effort"]
+    inc_reruns = s["include_reruns"] if include_reruns is None else include_reruns
+    rev_every = s["review_every_n_papers"] if review_every_n is None else review_every_n
+    cap_units = s["max_units"] if max_units is None else max_units
+    cap_cost = s["max_cost_usd"] if max_cost_usd is None else max_cost_usd
+    cap_fail = s["max_consecutive_failures"] if max_consecutive_failures is None else max_consecutive_failures
+    min_words = s["min_curate_words"] if min_curate_words is None else min_curate_words
+    pr_space = s["pr_spacing_seconds"] if pr_spacing_seconds is None else pr_spacing_seconds
+    idle_s = s["idle_sleep_seconds"] if idle_sleep_seconds is None else idle_sleep_seconds
+    max_reruns_24h = s["max_reruns_per_24h"]
+
+    if not dry_run and not cfg.get("owner_approved", False):
+        raise RuntimeError("owner_approved is false in state/config.json; pass --dry-run or approve in config.")
+
+    login = str(cfg.get("github_login") or "").strip()
+    uid = int(cfg.get("github_user_id") or 0)
+    if not dry_run and (not login or login == "your-github-login" or uid <= 0):
+        raise RuntimeError("Set valid github_login and numeric github_user_id in state/config.json before live loop.")
+    login = login or "dryrun"
+    uid = uid or 999999
+
+    repo = a4b_env.resolve_repo_dir(cfg)
+    pin = a4b_env.check_upstream_pin(cfg)
+    if not pin.get("ok") or not pin.get("registry_index_ready"):
+        raise RuntimeError(f"Preflight failed ({pin.get('status')}): {pin.get('diffs')}")
+
+    status_doc: dict[str, Any] = {
+        "started_at": datetime.datetime.now(datetime.timezone.utc).isoformat(timespec="seconds"),
+        "state": "running",
+        "stop_reason": "",
+        "dry_run": dry_run,
+        "routing": {
+            "curate": {"backend": c_backend, "model": c_model, "effort": c_effort},
+            "review": {"backend": r_backend, "model": r_model or "(server default)", "effort": r_effort},
+            "include_reruns": inc_reruns,
+            "review_every_n_papers": rev_every,
+        },
+        "limits": {
+            "max_units": cap_units,
+            "max_cost_usd": cap_cost,
+            "max_consecutive_failures": cap_fail,
+            "min_curate_words": min_words,
+        },
+        "completed": 0,
+        "curates": 0,
+        "reviews": 0,
+        "reruns": 0,
+        "skipped": 0,
+        "failed": 0,
+        "consecutive_failures": 0,
+        "session_cost_usd": 0.0,
+        "prs": [],
+        "last_event": {},
+    }
+    write_status(status_doc, status_file)
+
+    # Determine which local backend (if any) needs a persistent LocalServerSession across the loop
+    local_backend = ""
+    if only_kind != "curate" and r_backend in local_llm.LOCAL_BACKENDS:
+        local_backend = r_backend
+    elif only_kind != "review" and c_backend in local_llm.LOCAL_BACKENDS:
+        local_backend = c_backend
+
+    resolver = a4b_builder.RegistryResolver(repo)
+    seen_pmcids: set[str] = set()
+    curates_since_review = 0
+    try_rerun_next = False
+    rerun_timestamps: list[float] = []
+    last_pr_ts = 0.0
+    units_done = 0
+
+    log(
+        f"[loop] Starting {'DRY-RUN ' if dry_run else 'LIVE '}split-model loop: "
+        f"curate={c_backend}:{c_model}({c_effort}), review={r_backend}({r_effort}), "
+        f"every={rev_every}, max_units={cap_units or 'unlimited'}, max_cost=${cap_cost:.2f}"
+    )
+
+    with run_a4b.LocalServerSession(
+        local_backend,
+        cfg,
+        allow_launch=allow_launch,
+        keep_server=keep_server,
+        allow_sleep=allow_sleep,
+        log=log,
+    ):
+        while True:
+            if stop_requested(stop_file):
+                status_doc["stop_reason"] = "stop_requested"
+                break
+            if cap_units > 0 and units_done >= cap_units:
+                status_doc["stop_reason"] = "max_units_reached"
+                break
+            if cap_cost > 0 and status_doc["session_cost_usd"] >= cap_cost:
+                status_doc["stop_reason"] = "max_cost_usd_reached"
+                break
+            if status_doc["consecutive_failures"] >= cap_fail:
+                status_doc["stop_reason"] = "max_consecutive_failures"
+                break
+
+            # Periodically re-check upstream pin after syncing
+            if not dry_run:
+                if not sync_upstream_main(repo, log=log):
+                    status_doc["consecutive_failures"] += 1
+                    status_doc["last_event"] = {"event": "sync_failed"}
+                    write_status(status_doc, status_file)
+                    if interruptible_sleep(30, stop_file=stop_file):
+                        status_doc["stop_reason"] = "stop_requested"
+                        break
+                    continue
+                if units_done > 0 and units_done % 5 == 0:
+                    pin = a4b_env.check_upstream_pin(cfg)
+                    if not pin.get("ok"):
+                        status_doc["stop_reason"] = f"upstream_changed: {pin.get('diffs')}"
+                        break
+
+            now = time.time()
+            rerun_timestamps = [t for t in rerun_timestamps if now - t < 86400]
+            kind = choose_next_kind(
+                curates_since_review=curates_since_review,
+                review_every_n=rev_every,
+                only_kind=only_kind,
+                try_rerun_next=try_rerun_next,
+                include_reruns=inc_reruns,
+                reruns_last_24h=len(rerun_timestamps),
+                max_reruns_per_24h=max_reruns_24h,
+            )
+
+            # Lease / pick target
+            task = (
+                pick_dry_run_target(kind, repo, login, seen_pmcids)
+                if dry_run
+                else lease_from_desk(kind, repo, cfg, seen_pmcids=seen_pmcids, log=log)
+            )
+            if not task and kind == "rerun":
+                try_rerun_next = False
+                continue
+            if not task and kind == "review" and not only_kind:
+                # No review waiting right now; fall back to curate
+                curates_since_review = 0
+                kind = "curate"
+                task = (
+                    pick_dry_run_target("curate", repo, login, seen_pmcids)
+                    if dry_run
+                    else lease_from_desk("curate", repo, cfg, seen_pmcids=seen_pmcids, log=log)
+                )
+            if not task:
+                log(f"[loop] No {kind} task available right now; sleeping {idle_s}s...")
+                status_doc["last_event"] = {"event": "idle", "kind": kind}
+                write_status(status_doc, status_file)
+                if dry_run or interruptible_sleep(idle_s, stop_file=stop_file):
+                    status_doc["stop_reason"] = "queue_empty" if dry_run else "stop_requested"
+                    break
+                continue
+
+            pmcid = task["pmcid"]
+            lease_id = task.get("lease_id") or ""
+            playbook_line = task.get("playbook_formatted") or (
+                a4b_env.get_playbook_provenance(kind, cfg).get("formatted") or ""
+            )
+            seen_pmcids.add(pmcid)
+            branch = f"{kind}-{pmcid}"
+            shard = pmcid[:7]
+            log(f"[loop] >>> Task #{units_done + 1}: {kind.upper()} {pmcid} (lease={lease_id[:8] or 'none'})")
+
+            try:
+                if not dry_run:
+                    rc, _, err = _run(["git", "checkout", "-B", branch, "main"], cwd=repo)
+                    if rc != 0:
+                        raise RuntimeError(f"git checkout -B {branch} failed: {err.strip()}")
+
+                if kind == "curate":
+                    out_dir = (
+                        Path(tempfile.mkdtemp(prefix=f"a4b-loop-curate-{pmcid}-")) / "papers" / shard / pmcid
+                        if dry_run
+                        else (repo / "papers" / shard / pmcid)
+                    )
+                    res = run_a4b.run_curate_one(
+                        pmcid,
+                        out_dir=out_dir,
+                        backend=c_backend,
+                        model=c_model,
+                        effort=c_effort,
+                        timeout_s=360.0 if c_backend not in local_llm.LOCAL_BACKENDS else 900.0,
+                        offline_text=dry_run,
+                        cfg=cfg,
+                        resolver=resolver,
+                    )
+                    cost = float((res.get("metrics") or {}).get("est_api_usd") or 0.0)
+                    status_doc["session_cost_usd"] = round(status_doc["session_cost_usd"] + cost, 4)
+                    word_count = int((res.get("completeness") or {}).get("word_count") or 0)
+                    if res.get("status") != "passed" or res.get("check_rc") != 0:
+                        raise RuntimeError(f"curate failed: status={res.get('status')} feedback={res.get('last_feedback', '')[:160]}")
+                    if min_words > 0 and word_count > 0 and word_count < min_words:
+                        log(f"[loop] Skipping abstract-only {pmcid} ({word_count} < {min_words} words)")
+                        status_doc["skipped"] += 1
+                        status_doc["last_event"] = {"kind": "curate", "pmcid": pmcid, "status": "skipped_abstract_only", "words": word_count}
+                        if not dry_run:
+                            cleanup_branch(repo, branch)
+                            release_lease(lease_id, "declined", repo, cfg)
+                        write_status(status_doc, status_file)
+                        continue
+
+                    pr_url = "(dry-run)"
+                    if not dry_run:
+                        ok, pr_url, pr_err, last_pr_ts = _commit_push_open_pr(
+                            repo=repo,
+                            branch=branch,
+                            mode="curate",
+                            pmcid=pmcid,
+                            login=login,
+                            title=task.get("title") or pmcid,
+                            body_path=Path(res["pr_body_path"]),
+                            add_path=f"papers/{shard}/{pmcid}/",
+                            last_pr_ts=last_pr_ts,
+                            pr_spacing_s=pr_space,
+                            stop_file=stop_file,
+                            log=log,
+                        )
+                        if not ok:
+                            raise RuntimeError(pr_err)
+                        beat_and_release_lease(lease_id, pr_url.rsplit("/", 1)[-1], repo, cfg)
+                        _run(["git", "checkout", "main"], cwd=repo)
+
+                    status_doc["curates"] += 1
+                    curates_since_review += 1
+                    units_done += 1
+                    status_doc["completed"] = units_done
+                    status_doc["consecutive_failures"] = 0
+                    status_doc["prs"].append({"kind": "curate", "pmcid": pmcid, "url": pr_url, "claims": res.get("claims_count"), "cost_usd": cost})
+                    status_doc["last_event"] = {"kind": "curate", "pmcid": pmcid, "status": "submitted", "url": pr_url, "cost_usd": cost}
+                    log(f"[loop] OK curate {pmcid}: {res.get('claims_count')} claims, ${cost:.4f} -> {pr_url}")
+
+                elif kind == "review":
+                    pdir = repo / "papers" / shard / pmcid
+                    out_file = (
+                        Path(tempfile.mkdtemp(prefix=f"a4b-loop-rev-{pmcid}-")) / f"{login.lower()}.yaml"
+                        if dry_run
+                        else (pdir / "reviews" / f"{login.lower()}.yaml")
+                    )
+                    res = run_a4b.run_review_one(
+                        pmcid,
+                        paper_dir=pdir,
+                        out_file=out_file,
+                        reviewer=login,
+                        reviewer_id=uid,
+                        backend=r_backend,
+                        model=r_model,
+                        effort=r_effort,
+                        timeout_s=900.0 if r_backend in local_llm.LOCAL_BACKENDS else 240.0,
+                        cfg=cfg,
+                    )
+                    cost = float((res.get("metrics") or {}).get("est_api_usd") or 0.0)
+                    status_doc["session_cost_usd"] = round(status_doc["session_cost_usd"] + cost, 4)
+                    if res.get("status") != "passed":
+                        raise RuntimeError(f"review failed: status={res.get('status')} problems={res.get('problems', [])[:3]}")
+
+                    pr_url = "(dry-run)"
+                    if not dry_run:
+                        body_path = a4b_env.resolve_external_cache_dir(cfg) / pmcid / "review_pr_body.md"
+                        body_path.parent.mkdir(parents=True, exist_ok=True)
+                        body_path.write_text(_build_review_pr_body(pmcid, res, playbook_line), encoding="utf-8")
+                        ok, pr_url, pr_err, last_pr_ts = _commit_push_open_pr(
+                            repo=repo,
+                            branch=branch,
+                            mode="review",
+                            pmcid=pmcid,
+                            login=login,
+                            title="claim review",
+                            body_path=body_path,
+                            add_path=f"papers/{shard}/{pmcid}/reviews/{login.lower()}.yaml",
+                            last_pr_ts=last_pr_ts,
+                            pr_spacing_s=pr_space,
+                            stop_file=stop_file,
+                            log=log,
+                        )
+                        if not ok:
+                            raise RuntimeError(pr_err)
+                        beat_and_release_lease(lease_id, pr_url.rsplit("/", 1)[-1], repo, cfg)
+                        _run(["git", "checkout", "main"], cwd=repo)
+
+                    status_doc["reviews"] += 1
+                    curates_since_review = 0
+                    try_rerun_next = inc_reruns
+                    units_done += 1
+                    status_doc["completed"] = units_done
+                    status_doc["consecutive_failures"] = 0
+                    status_doc["prs"].append({"kind": "review", "pmcid": pmcid, "url": pr_url, "tally": res.get("verdict_tally"), "cost_usd": cost})
+                    status_doc["last_event"] = {"kind": "review", "pmcid": pmcid, "status": "submitted", "url": pr_url, "cost_usd": cost}
+                    log(f"[loop] OK review {pmcid}: {res.get('verdict_tally')}, ${cost:.4f} -> {pr_url}")
+
+                elif kind == "rerun":
+                    pdir = repo / "papers" / shard / pmcid
+                    res = a4b_builder.run_deterministic_rerun(
+                        pdir,
+                        contributor=login,
+                        contributor_id=uid,
+                        agent_name="agents4bio-agent",
+                        model_name="deterministic-python",
+                        dry_run=dry_run,
+                        cfg=cfg,
+                    )
+                    try_rerun_next = False
+                    if not res.get("ok"):
+                        raise RuntimeError(f"rerun failed: {res.get('stderr', '')[:160]}")
+
+                    pr_url = "(dry-run)"
+                    if not dry_run:
+                        body_path = a4b_env.resolve_external_cache_dir(cfg) / pmcid / "rerun_pr_body.md"
+                        body_path.parent.mkdir(parents=True, exist_ok=True)
+                        body_path.write_text(_build_rerun_pr_body(pmcid, playbook_line), encoding="utf-8")
+                        ok, pr_url, pr_err, last_pr_ts = _commit_push_open_pr(
+                            repo=repo,
+                            branch=branch,
+                            mode="rerun",
+                            pmcid=pmcid,
+                            login=login,
+                            title="data rerun",
+                            body_path=body_path,
+                            add_path=f"papers/{shard}/{pmcid}/reproductions/{login.lower()}.yaml",
+                            last_pr_ts=last_pr_ts,
+                            pr_spacing_s=pr_space,
+                            stop_file=stop_file,
+                            log=log,
+                        )
+                        if not ok:
+                            raise RuntimeError(pr_err)
+                        beat_and_release_lease(lease_id, pr_url.rsplit("/", 1)[-1], repo, cfg)
+                        _run(["git", "checkout", "main"], cwd=repo)
+
+                    status_doc["reruns"] += 1
+                    rerun_timestamps.append(time.time())
+                    units_done += 1
+                    status_doc["completed"] = units_done
+                    status_doc["consecutive_failures"] = 0
+                    status_doc["prs"].append({"kind": "rerun", "pmcid": pmcid, "url": pr_url, "cost_usd": 0.0})
+                    status_doc["last_event"] = {"kind": "rerun", "pmcid": pmcid, "status": "submitted", "url": pr_url, "cost_usd": 0.0}
+                    log(f"[loop] OK rerun {pmcid}: 0 tokens ($0.00) -> {pr_url}")
+
+            except Exception as exc:
+                err_s = str(exc)
+                log(f"[loop] ERROR on {kind} {pmcid}: {err_s[:240]}")
+                status_doc["failed"] += 1
+                status_doc["consecutive_failures"] += 1
+                status_doc["last_event"] = {"kind": kind, "pmcid": pmcid, "status": "error", "error": err_s[:240]}
+                if not dry_run:
+                    cleanup_branch(repo, branch)
+                    release_lease(lease_id, "blocked", repo, cfg)
+                if "stop_requested" in err_s:
+                    status_doc["stop_reason"] = "stop_requested"
+                    break
+
+            write_status(status_doc, status_file)
+
+    status_doc["state"] = "stopped"
+    write_status(status_doc, status_file)
+    log(
+        f"[loop] Stopped ({status_doc['stop_reason']}): completed={status_doc['completed']} "
+        f"(curate={status_doc['curates']}, review={status_doc['reviews']}, rerun={status_doc['reruns']}), "
+        f"cost=${status_doc['session_cost_usd']:.4f}"
+    )
+    return status_doc

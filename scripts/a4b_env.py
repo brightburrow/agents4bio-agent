@@ -7,6 +7,7 @@ external paper/figure caches live strictly outside any git working tree, matchin
 
 from __future__ import annotations
 
+import hashlib
 import json
 import os
 from pathlib import Path
@@ -144,19 +145,27 @@ def get_playbook_provenance(mode: str, cfg: dict[str, Any] | None = None) -> dic
         return {"error": "invalid json from a4b playbook", "formatted": ""}
 
 
-def check_upstream_pin(cfg: dict[str, Any] | None = None) -> dict[str, Any]:
-    """Compare installed a4b version, registry_version, and playbook commits against scripts/upstream_pin.json."""
-    pin = json.loads(UPSTREAM_PIN_PATH.read_text(encoding="utf-8")) if UPSTREAM_PIN_PATH.is_file() else {}
+def check_upstream_pin(cfg: dict[str, Any] | None = None, *, pin_override: dict[str, Any] | None = None) -> dict[str, Any]:
+    """Compare installed a4b version, registry_version, and playbook content SHA-256 against scripts/upstream_pin.json.
+
+    Pins playbook *content* SHA-256 when present so routine paper merges on upstream main do not falsely
+    trigger UPSTREAM_CHANGED, while any actual playbook/schema/SDK change halts immediately.
+    """
+    pin = pin_override if pin_override is not None else (
+        json.loads(UPSTREAM_PIN_PATH.read_text(encoding="utf-8")) if UPSTREAM_PIN_PATH.is_file() else {}
+    )
     repo = resolve_repo_dir(cfg)
     reg_idx = resolve_registry_index_dir(cfg) / "registry_v1.sqlite"
     cur_reg_ver = read_registry_version(repo)
     playbooks_cur: dict[str, str] = {}
+    playbooks_sha_cur: dict[str, str] = {}
     sdk_ver = ""
     diffs: list[str] = []
 
     if not repo.is_dir():
         return {"ok": False, "status": "MISSING_REPO", "repo": str(repo), "diffs": [f"Missing Agents4Bio clone at {repo}"]}
 
+    pinned_shas = pin.get("playbook_sha256") or {}
     for mode in ("curate", "review", "rerun"):
         info = get_playbook_provenance(mode, cfg)
         if info.get("error"):
@@ -164,10 +173,18 @@ def check_upstream_pin(cfg: dict[str, Any] | None = None) -> dict[str, Any]:
             continue
         sdk_ver = sdk_ver or str(info.get("a4b_version") or "")
         commit = str(info.get("commit") or "")
+        content = str(info.get("content") or "")
+        sha = hashlib.sha256(content.encode("utf-8")).hexdigest() if content else ""
         playbooks_cur[mode] = commit
-        pinned_c = (pin.get("playbooks") or {}).get(mode)
-        if pinned_c and commit and commit != pinned_c:
-            diffs.append(f"playbook {mode} commit changed: pinned={pinned_c[:10]} current={commit[:10]}")
+        playbooks_sha_cur[mode] = sha
+        pinned_sha = pinned_shas.get(mode)
+        if pinned_sha and sha:
+            if sha != pinned_sha:
+                diffs.append(f"playbook {mode} content changed: pinned={pinned_sha[:12]} current={sha[:12]}")
+        else:
+            pinned_c = (pin.get("playbooks") or {}).get(mode)
+            if pinned_c and commit and commit != pinned_c:
+                diffs.append(f"playbook {mode} commit changed: pinned={pinned_c[:10]} current={commit[:10]}")
 
     if pin.get("a4b_version") and sdk_ver and sdk_ver != pin["a4b_version"]:
         diffs.append(f"a4b version changed: pinned={pin['a4b_version']} current={sdk_ver}")
@@ -183,6 +200,7 @@ def check_upstream_pin(cfg: dict[str, Any] | None = None) -> dict[str, Any]:
         "registry_index_ready": reg_idx.is_file(),
         "registry_index_path": str(reg_idx),
         "playbooks": playbooks_cur,
+        "playbook_sha256": playbooks_sha_cur,
         "diffs": diffs,
     }
 

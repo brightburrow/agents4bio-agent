@@ -336,6 +336,60 @@ class TestBuilder(unittest.TestCase):
         self.assertTrue(res.startswith("UNRESOLVED:"))
         self.assertLessEqual(len(res[len("UNRESOLVED:"):]), 80)
 
+    def test_live_synonyms_strip_sentence_tags_and_drop_intro_open_question(self):
+        self.assertEqual(self.resolver.resolve_entity_id("anatomy", "hippocampus"), "UBERON:0002421")
+        self.assertEqual(self.resolver.resolve_entity_id("anatomy", "hippocampal CA1"), "UBERON:0003881")
+        self.assertEqual(self.resolver.resolve_entity_id("disease", "alcohol-associated hepatitis"), "MONDO:0001505")
+        self.assertEqual(self.resolver.resolve_entity_id("protein", "synapsin 1", taxon="NCBITaxon:10090"), "ENSMUSG00000037217")
+
+        cleaned = a4b_builder._strip_sentence_tags(
+            "Confirmed (S62) and corroborated in S201 with enrichment (S161, CUT&Tag) and (S66, and S63 for shRNA)."
+        )
+        self.assertNotIn("S62", cleaned)
+        self.assertNotIn("S201", cleaned)
+        self.assertNotIn("S161", cleaned)
+        self.assertIn("(CUT&Tag)", cleaned)
+
+        # Abstract/Introduction open_question should be dropped while Discussion open_question stays
+        sid_oq = self._find_sid("remains unknown")
+        draft = {
+            "paper_kind": "research",
+            "contexts": [{
+                "context_id": "ctx1", "taxon": "Mus musculus", "anatomy": [], "cell_type": [],
+                "model_system": "animal_cell_line", "sex": "not_reported", "age_or_stage": "not_reported",
+            }],
+            "experiments": [{
+                "experiment_id": "e01", "locator": "Figure 1", "assay": "Western blot",
+                "design": "controlled_laboratory_experiment", "context_id": "ctx1",
+                "reported_n": 3, "reported_unit": "independent_culture",
+                "data_availability": {"kind": "not_deposited", "accession_or_file": None},
+            }],
+            "claims": [
+                {
+                    "subject": {"kind": "chemical", "label": "rutin"}, "predicate": "increases",
+                    "object": {"kind": "gene", "label": "Trp53"}, "direction": "not_stated",
+                    "context_id": "ctx1", "backed_by": ["e01"], "claim_type": "open_question",
+                    "asserted_strength": "causal", "author_certainty": "speculated",
+                    "rests_on": "text", "section": "Abstract", "sentence_ids": [sid_oq],
+                },
+                {
+                    "subject": {"kind": "chemical", "label": "rutin"}, "predicate": "increases",
+                    "object": {"kind": "gene", "label": "Trp53"}, "direction": "not_stated",
+                    "context_id": "ctx1", "backed_by": ["e01"], "claim_type": "open_question",
+                    "asserted_strength": "causal", "author_certainty": "speculated",
+                    "rests_on": "text", "section": "Discussion", "sentence_ids": [sid_oq],
+                },
+            ],
+        }
+        compiled = a4b_builder.compile_curate_draft(
+            "PMC0000099", draft,
+            paper_meta={"title": "Rutin", "year": 2026, "access_status": "open_access_reuse", "license": "CC-BY-4.0"},
+            sentences=self.sentences, paper_text=FIXTURE_TEXT, resolver=self.resolver,
+            registry_version=self.reg_ver, contributor="testuser", agent_name="agy", model_name="test",
+        )
+        self.assertEqual(len(compiled["claims"]["claims"]), 1)
+        self.assertEqual(compiled["claims"]["claims"][0]["locator"]["section"], "Discussion")
+
 
 if __name__ == "__main__":
     unittest.main()

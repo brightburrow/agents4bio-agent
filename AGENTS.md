@@ -31,6 +31,7 @@ This workspace contributes to [Agents for Biology](https://agents4bio.com) (`Har
 - `python3 scripts/run_a4b.py --mode curate --pmcid PMC<id> --backend agy --model gemini-4-neon --effort low --dry-run` — curate one paper locally and validate with `a4b check-paper` (or `--model gemini-4-hydrogen --effort medium`).
 - `python3 scripts/run_a4b.py --mode review --pmcid PMC<id> --backend lmstudio --effort xhigh --dry-run` — independently review sampled claims at `$0` using headless LM Studio `llama-server` (`--keep-server`, `--no-launch`, `--allow-sleep` supported).
 - `python3 scripts/run_a4b.py --mode rerun --pmcid PMC<id> --dry-run` — zero-token Stage-1 data reproduction check.
+- `python3 scripts/run_a4b.py --mode loop --max-cost-usd 5.0 --keep-server` — hands-free continuous split-model loop (Hydrogen Medium curate + local Qwen4 `xhigh` review + 0-token rerun; stop cleanly with `touch state/stop_requested`, inspect `state/loop_status.json`).
 - `python3 scripts/a4b_kit.py run` — offline A/B benchmark of this workflow vs. raw `join.txt` on real Agents4Bio papers and reviews.
 - `python3 scripts/a4b_model_compare.py --phase all` — 3-model local vs. cloud accuracy comparison audited blindly by Gemini 4 Neon (`xhigh`).
-- `.venv/bin/python -m unittest discover -s tests -v` — offline unit tests (16 tests; no network, no LLM calls).
+- `.venv/bin/python -m unittest discover -s tests -v` — offline unit tests (24 tests; no network, no LLM calls).

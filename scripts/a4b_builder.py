@@ -86,6 +86,24 @@ _CELL_TYPE_SYNONYMS = {
     "tregs": "regulatory T cell",
 }
 
+_ANATOMY_SYNONYMS = {
+    "hippocampus": "UBERON:0002421",
+    "hippocampal ca1": "UBERON:0003881",
+    "ca1": "UBERON:0003881",
+    "ca1 region": "UBERON:0003881",
+}
+
+_DISEASE_SYNONYMS = {
+    "alcohol-associated hepatitis": "MONDO:0001505",
+    "alcoholic hepatitis": "MONDO:0001505",
+}
+
+_GENE_SYNONYMS = {
+    "synapsin 1": "Syn1",
+    "synapsin i": "Syn1",
+    "synapsin-1": "Syn1",
+}
+
 _ASSAY_SYNONYMS = {
     "western blot": "OBI:0000854",
     "western blotting": "OBI:0000854",
@@ -341,7 +359,23 @@ class RegistryResolver:
             "pathway_or_process" if kind == "pathway_or_process" else kind
         )
         queries = [q]
-        if kind == "cell_type":
+        if kind == "anatomy":
+            direct = _ANATOMY_SYNONYMS.get(q.casefold())
+            if direct and self.reg.exists(direct, expected_types):
+                self.stats["resolved"] += 1
+                self._cache[cache_key] = direct
+                return direct
+        elif kind == "disease":
+            direct = _DISEASE_SYNONYMS.get(q.casefold())
+            if direct and self.reg.exists(direct, expected_types):
+                self.stats["resolved"] += 1
+                self._cache[cache_key] = direct
+                return direct
+        elif kind in _GENE_KINDS:
+            mapped_g = _GENE_SYNONYMS.get(q.casefold())
+            if mapped_g and mapped_g.casefold() != q.casefold():
+                queries.append(mapped_g)
+        elif kind == "cell_type":
             mapped_ct = _CELL_TYPE_SYNONYMS.get(q.casefold())
             if mapped_ct and mapped_ct.casefold() != q.casefold():
                 queries.append(mapped_ct)
@@ -1281,6 +1315,11 @@ def _compile_one_claim(
     if claim_type not in valid_ctypes:
         claim_type = "qualitative_result"
 
+    # Drop Abstract/Introduction framing statements misclassified as unresolved open_questions.
+    if claim_type == "open_question" and re.match(r"^(?:abstract|introduction|background)\b", section, re.IGNORECASE):
+        warnings.append(f"{cid}: skipped intro/abstract framing statement tagged as open_question")
+        return None
+
     subj = _compile_participant(raw.get("subject"), resolver, taxon)
     obj = _compile_participant(raw.get("object"), resolver, taxon)
 
@@ -1727,6 +1766,17 @@ def format_repair_feedback(
 
 # ---- Review Compiler & Validator -------------------------------------------------------------------------------------
 
+def _strip_sentence_tags(note: str) -> str:
+    """Remove prompt-internal `[S#]` / `(S#)` sentence references so published review notes are self-contained."""
+    s = note
+    s = re.sub(r"\(\s*S\d+\s*,\s*([^)]+)\)", r"(\1)", s)
+    s = re.sub(r"\s*\(\s*(?:see\s+)?S\d+(?:\s*(?:,|and|&|-|to)\s*S\d+)*[^)]*\)", "", s, flags=re.IGNORECASE)
+    s = re.sub(r"\s*\[S\d+(?:\s*[-,]\s*S?\d+)*\]", "", s)
+    s = re.sub(r"\b(?:in|from|per|at)\s+S\d+\b", "in the paper text", s, flags=re.IGNORECASE)
+    s = re.sub(r"\s{2,}", " ", s).strip()
+    return s
+
+
 def compile_review_draft(
     paper_dir: Path,
     draft: dict[str, Any],
@@ -1786,7 +1836,7 @@ def compile_review_draft(
             entry["overclaim"] = True
 
         note_raw = raw_v.get("note")
-        note = _clean_text(str(note_raw)) if isinstance(note_raw, str) and note_raw.strip() else ""
+        note = _strip_sentence_tags(_clean_text(str(note_raw))) if isinstance(note_raw, str) and note_raw.strip() else ""
         if verdict in ("conflicts", "cannot_check") or entry.get("overclaim"):
             if not note:
                 problems.append(f"{cid}: verdict {verdict!r} requires a non-empty note")
@@ -1828,13 +1878,43 @@ def write_and_check_review(
     *,
     paper_text: str,
 ) -> list[str]:
-    """Write `<login>.yaml` and validate via `a4b.reviews.check_review(..., verify_quotes=True)`."""
+    """Write `<login>.yaml` and validate via `a4b.reviews.check_review(..., verify_quotes=True)`.
+
+    If `review_path` is a custom dry-run/staging path outside `<paper_dir>/reviews/<reviewer>.yaml`,
+    validate a temporary copy at `<tmp>/<PMCID>/reviews/<reviewer>.yaml` so path checks do not
+    trigger spurious repair turns.
+    """
     a4b_env.ensure_a4b_importable()
+    import shutil
+    import tempfile
     from a4b.reviews import check_review
 
+    paper_dir = Path(paper_dir)
+    review_path = Path(review_path)
     review_path.parent.mkdir(parents=True, exist_ok=True)
-    review_path.write_text(dump_yaml_no_aliases(review_doc), encoding="utf-8")
-    return check_review(Path(paper_dir), review_path, verify_quotes=True, paper_text=paper_text)
+    rendered = dump_yaml_no_aliases(review_doc)
+    review_path.write_text(rendered, encoding="utf-8")
+
+    reviewer_fname = f"{str((review_doc.get('provenance') or {}).get('reviewer') or 'reviewer').lower()}.yaml"
+    in_expected_slot = (
+        review_path.parent.name == "reviews"
+        and review_path.parent.parent.name == paper_dir.resolve().name
+        and review_path.name == reviewer_fname
+    )
+    if in_expected_slot:
+        return check_review(paper_dir, review_path, verify_quotes=True, paper_text=paper_text)
+
+    with tempfile.TemporaryDirectory(prefix="a4b-revchk-") as td:
+        tmp_paper = Path(td) / paper_dir.resolve().name
+        tmp_rev_dir = tmp_paper / "reviews"
+        tmp_rev_dir.mkdir(parents=True, exist_ok=True)
+        for fname in ("paper.yaml", "experiments.yaml", "claims.yaml", "data.yaml"):
+            src = paper_dir / fname
+            if src.is_file():
+                shutil.copy2(src, tmp_paper / fname)
+        tmp_rev = tmp_rev_dir / reviewer_fname
+        tmp_rev.write_text(rendered, encoding="utf-8")
+        return check_review(tmp_paper, tmp_rev, verify_quotes=True, paper_text=paper_text)
 
 
 # ---- Zero-Token Deterministic Rerun Engine ---------------------------------------------------------------------------
