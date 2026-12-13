@@ -253,8 +253,39 @@ def lease_from_desk(
         }
 
     # Fallback `find-papers` JSON payload on `--paper`
-    if kind == "curate" and isinstance(data.get("papers"), list):
-        for cand in data["papers"]:
+    if kind == "curate":
+        cand_lists: list[list[dict[str, Any]]] = []
+        if isinstance(data.get("papers"), list):
+            cand_lists.append(data["papers"])
+        chosen = _pick_open_curate_from_lists(cand_lists, repo, seen_pmcids, cfg)
+        if chosen:
+            return chosen
+        # Escalate to deeper shuffled find-papers pools (`starter` limit=100, then `ageing` limit=100)
+        for set_name in ("starter", "ageing"):
+            rc2, out2, _ = _run(
+                [a4b_bin, "find-papers", "--set", set_name, "--limit", "100", "--json"],
+                cwd=repo,
+                env=_desk_env(cfg),
+                timeout=120,
+            )
+            d2 = _extract_json_block(out2) if rc2 == 0 else None
+            if isinstance((d2 or {}).get("papers"), list):
+                chosen = _pick_open_curate_from_lists([d2["papers"]], repo, seen_pmcids, cfg)
+                if chosen:
+                    log(f"[loop] Selected open curate paper via find-papers --set {set_name}: {chosen['pmcid']}")
+                    return chosen
+        log("[loop] curate fallback: all scanned find-papers candidates were already claimed or entered")
+    return None
+
+
+def _pick_open_curate_from_lists(
+    lists: list[list[dict[str, Any]]],
+    repo: Path,
+    seen_pmcids: set[str],
+    cfg: dict[str, Any],
+) -> dict[str, Any] | None:
+    for papers in lists:
+        for cand in papers:
             if not isinstance(cand, dict):
                 continue
             pmcid = str(cand.get("pmcid") or "")
@@ -266,10 +297,10 @@ def lease_from_desk(
                 continue
             if cand.get("preprint"):
                 continue
-            # Check not already entered locally or in an open PR
             if (repo / "papers" / pmcid[:7] / pmcid / "paper.yaml").is_file():
+                seen_pmcids.add(pmcid)
                 continue
-            if _has_any_pr(pmcid):
+            if _is_paper_claimed_or_merged(pmcid):
                 seen_pmcids.add(pmcid)
                 continue
             return {
@@ -282,9 +313,34 @@ def lease_from_desk(
     return None
 
 
-def _has_any_pr(pmcid: str) -> bool:
+def _is_pr_claiming(pr: dict[str, Any], *, now_utc: datetime.datetime | None = None, stale_draft_hours: float = 6.0) -> bool:
+    """Match a4b's claiming policy: merged PRs, non-draft open PRs, or active draft PRs (<6h old) claim a paper."""
+    state = str(pr.get("state") or "").upper()
+    if state == "MERGED":
+        return True
+    if state != "OPEN":
+        return False
+    if not pr.get("isDraft"):
+        return True
+    upd_raw = str(pr.get("updatedAt") or "").strip()
+    if not upd_raw:
+        return True
+    try:
+        upd = datetime.datetime.fromisoformat(upd_raw.replace("Z", "+00:00"))
+        now = now_utc or datetime.datetime.now(datetime.timezone.utc)
+        age_h = (now - upd).total_seconds() / 3600.0
+        return age_h < stale_draft_hours
+    except ValueError:
+        return True
+
+
+def _is_paper_claimed_or_merged(pmcid: str, *, stale_draft_hours: float = 6.0) -> bool:
     rc, out, _ = _run(
-        ["gh", "pr", "list", "-R", UPSTREAM_REPO, "--state", "all", "--search", pmcid, "--json", "number"],
+        [
+            "gh", "pr", "list", "-R", UPSTREAM_REPO,
+            "--state", "all", "--search", pmcid,
+            "--json", "number,state,isDraft,updatedAt,title",
+        ],
         cwd=a4b_env.WORKSPACE,
         timeout=30,
     )
@@ -292,7 +348,17 @@ def _has_any_pr(pmcid: str) -> bool:
         return False
     try:
         arr = json.loads(out)
-        return isinstance(arr, list) and len(arr) > 0
+        if not isinstance(arr, list):
+            return False
+        for pr in arr:
+            if not isinstance(pr, dict):
+                continue
+            title = str(pr.get("title") or "")
+            if pmcid.lower() not in title.lower():
+                continue
+            if _is_pr_claiming(pr, stale_draft_hours=stale_draft_hours):
+                return True
+        return False
     except ValueError:
         return False
 

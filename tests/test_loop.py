@@ -188,6 +188,20 @@ class TestLoopAndPin(unittest.TestCase):
             self.assertEqual(cand_rer["pmcid"], "PMC9000001")
             self.assertTrue(any("no task of that kind is waiting" in line for line in logs))
 
+    def test_is_pr_claiming_respects_expired_drafts_and_closed_prs(self):
+        import datetime
+        now = datetime.datetime(2026, 12, 13, 2, 0, 0, tzinfo=datetime.timezone.utc)
+        # Merged PR claims paper
+        self.assertTrue(a4b_loop._is_pr_claiming({"state": "MERGED", "isDraft": False}, now_utc=now))
+        # Closed unmerged PR does NOT claim paper
+        self.assertFalse(a4b_loop._is_pr_claiming({"state": "CLOSED", "isDraft": False}, now_utc=now))
+        # Open ready PR claims paper
+        self.assertTrue(a4b_loop._is_pr_claiming({"state": "OPEN", "isDraft": False, "updatedAt": "2026-12-10T00:00:00Z"}, now_utc=now))
+        # Fresh draft PR (<6h) claims paper
+        self.assertTrue(a4b_loop._is_pr_claiming({"state": "OPEN", "isDraft": True, "updatedAt": "2026-12-13T00:30:00Z"}, now_utc=now))
+        # Expired draft PR (>6h) does NOT claim paper (matches a4b stale_draft_hours=6)
+        self.assertFalse(a4b_loop._is_pr_claiming({"state": "OPEN", "isDraft": True, "updatedAt": "2026-12-10T15:32:11Z"}, now_utc=now))
+
 
 if __name__ == "__main__":
     unittest.main()
