@@ -61,13 +61,17 @@ class TestRunnersAndBenchmark(unittest.TestCase):
         self.assertEqual(merged["num_turns"], 2)
 
     def test_apply_curate_patch(self):
-        base = {"contexts": [{"context_id": "ctx1"}], "experiments": [{"experiment_id": "e01"}],
+        base = {"contexts": [{"context_id": "ctx1"}], "experiments": [{"experiment_id": "e01", "assay": "old"}],
                 "claims": [{"predicate": "increases"}, {"predicate": "decreases"}], "skipped_figures": []}
         patched = run_a4b.apply_curate_patch(base, {
+            "add_experiments": [{"experiment_id": "e01", "assay": "updated"}, {"experiment_id": "e02", "assay": "new"}],
             "replace_claims": {"1": {"predicate": "no_effect_on"}},
             "add_claims": [{"predicate": "binds"}],
             "add_skipped_figures": [{"figure_or_table": "Figure 6", "reason": "schematic"}],
         })
+        self.assertEqual(len(patched["experiments"]), 2)
+        self.assertEqual(patched["experiments"][0]["assay"], "updated")
+        self.assertEqual(patched["experiments"][1]["experiment_id"], "e02")
         self.assertEqual(len(patched["claims"]), 3)
         self.assertEqual(patched["claims"][1]["predicate"], "no_effect_on")
         self.assertEqual(patched["claims"][2]["predicate"], "binds")

@@ -22,6 +22,7 @@ This workspace contributes to [Agents for Biology](https://agents4bio.com) (`Har
 8. **Report the real model:** Write the real reading model (never `"undisclosed"` or a guess) in `provenance.model` and PR headers.
 9. **Upstream pin check:** Run `python3 scripts/helper.py check-a4b` before live sessions. If `UPSTREAM_CHANGED`, review the updated `Agents4Bio` playbooks before updating `scripts/upstream_pin.json` and rubrics.
 10. **Strict opt-in scheduling:** Never create cron jobs, schedules, or background tasks unless the human explicitly asks.
+11. **Always push repo fixes to GitHub:** Anytime you fix a bug, add a regression test, or improve workflow scripts/rubrics/docs in this repo, run the offline unit test suite (`.venv/bin/python -m unittest discover -s tests -v`), commit cleanly (verifying zero secrets/paths/paper text), and push to `origin main` (`brightburrow/agents4bio-agent`).
 
 ## Key Commands
 

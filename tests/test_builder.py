@@ -324,6 +324,18 @@ class TestBuilder(unittest.TestCase):
             rc, payload = a4b_builder.run_check_paper(entry_dir, paper_text_file=txt_file)
             self.assertEqual(rc, 0, msg=f"non-reuse check-paper failed: {payload}")
 
+    def test_assay_direct_obi_mappings_and_unresolved_length_cap(self):
+        self.assertEqual(self.resolver.resolve_assay("RT-qPCR"), "OBI:0000911")
+        self.assertEqual(self.resolver.resolve_assay("RNA-seq"), "OBI:0001271")
+        self.assertEqual(self.resolver.resolve_assay("Western blot"), "OBI:0000854")
+        long_label = (
+            "transmission electron microscopy, Nissl staining, Golgi staining, "
+            "ATP/ADP assay, NAD+/NADH assay, and Western blot"
+        )
+        res = self.resolver.resolve_assay(long_label)
+        self.assertTrue(res.startswith("UNRESOLVED:"))
+        self.assertLessEqual(len(res[len("UNRESOLVED:"):]), 80)
+
 
 if __name__ == "__main__":
     unittest.main()
