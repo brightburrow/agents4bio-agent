@@ -840,7 +840,7 @@ def run_loop(
                         backend=r_backend,
                         model=r_model,
                         effort=r_effort,
-                        timeout_s=900.0 if r_backend in local_llm.LOCAL_BACKENDS else 240.0,
+                        timeout_s=1500.0 if r_backend in local_llm.LOCAL_BACKENDS else 240.0,
                         cfg=cfg,
                     )
                     cost = float((res.get("metrics") or {}).get("est_api_usd") or 0.0)
