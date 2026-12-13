@@ -341,6 +341,10 @@ class TestBuilder(unittest.TestCase):
         self.assertEqual(self.resolver.resolve_entity_id("anatomy", "hippocampal CA1"), "UBERON:0003881")
         self.assertEqual(self.resolver.resolve_entity_id("disease", "alcohol-associated hepatitis"), "MONDO:0001505")
         self.assertEqual(self.resolver.resolve_entity_id("protein", "synapsin 1", taxon="NCBITaxon:10090"), "ENSMUSG00000037217")
+        # Format 0.4 requires ^GO:[0-9]{7}$ for pathway_or_process (must reject Reactome R-HSA-* IDs)
+        p_id = self.resolver.resolve_entity_id("pathway_or_process", "Glycolysis", given_id="R-HSA-70171")
+        if p_id is not None:
+            self.assertRegex(p_id, r"^GO:\d{7}$")
 
         cleaned = a4b_builder._strip_sentence_tags(
             "Confirmed (S62) and corroborated in S201 with enrichment (S161, CUT&Tag) and (S66, and S63 for shRNA)."

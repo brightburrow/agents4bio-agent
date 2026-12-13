@@ -334,7 +334,7 @@ class RegistryResolver:
             gid = given_id.strip()
             if kind == "phenotype" and not self._pheno_pat.search(gid):
                 gid = ""
-            elif kind == "pathway_or_process" and gid == "GO:0007568":
+            elif kind == "pathway_or_process" and (gid == "GO:0007568" or not re.fullmatch(r"GO:\d{7}", gid)):
                 gid = ""
             elif gid and self.reg.exists(gid, expected_types):
                 if kind in _GENE_KINDS:
@@ -406,7 +406,8 @@ class RegistryResolver:
             elif kind == "pathway_or_process":
                 hits = [
                     h for h in hits
-                    if str(h.get("id") or "") != "GO:0007568"
+                    if re.fullmatch(r"GO:\d{7}", str(h.get("id") or ""))
+                    and str(h.get("id") or "") != "GO:0007568"
                     and self.reg.exists(str(h.get("id") or ""), expected_types)
                 ]
             elif kind in _GENE_KINDS:
