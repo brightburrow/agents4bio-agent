@@ -222,8 +222,19 @@ def lease_from_desk(
     rc, out, err = _run(cmd, cwd=repo, env=_desk_env(cfg), timeout=120)
     data = _extract_json_block(out)
     if rc != 0 or not data:
-        msg = (err or out).strip().splitlines()[-1] if (err or out).strip() else f"exit {rc}"
+        if isinstance(data, dict) and (data.get("error") or data.get("reason")):
+            msg = str(data.get("error") or data.get("reason"))
+        else:
+            lines = [ln.strip() for ln in (err or out).splitlines() if ln.strip() and ln.strip() not in ("{", "}")]
+            msg = lines[-1] if lines else f"exit {rc}"
         log(f"[loop] a4b next {flag} unavailable: {msg[:180]}")
+        if kind in ("review", "rerun"):
+            login = str(cfg.get("github_login") or "").strip()
+            local_cand = pick_local_eligible_target(kind, repo, login, seen_pmcids, check_open_prs=True)
+            if local_cand:
+                local_cand["playbook_formatted"] = a4b_env.get_playbook_provenance(kind, cfg).get("formatted") or ""
+                log(f"[loop] Falling back to eligible local {kind} paper on main: {local_cand['pmcid']}")
+                return local_cand
         return None
 
     # Direct desk lease
@@ -303,31 +314,78 @@ def release_lease(lease_id: str, reason: str, repo: Path, cfg: dict[str, Any]) -
     _run([a4b_bin, "release", lease_id, "--reason", reason], cwd=repo, env=_desk_env(cfg), timeout=30)
 
 
-def pick_dry_run_target(kind: str, repo: Path, login: str, seen_pmcids: set[str]) -> dict[str, Any] | None:
-    """Select an eligible local paper for offline `--dry-run` testing without calling the live desk."""
+def _has_open_pr_for(pmcid: str, kind: str) -> bool:
+    """Return True if an open PR already targets `pmcid` for this `kind` (review/rerun)."""
+    rc, out, _ = _run(
+        ["gh", "pr", "list", "-R", UPSTREAM_REPO, "--state", "open", "--search", pmcid, "--json", "title,headRefName"],
+        cwd=a4b_env.WORKSPACE,
+        timeout=30,
+    )
+    if rc != 0:
+        return False
+    try:
+        arr = json.loads(out)
+        if not isinstance(arr, list):
+            return False
+        for pr in arr:
+            title = str(pr.get("title") or "").lower()
+            ref = str(pr.get("headRefName") or "").lower()
+            if pmcid.lower() in title or pmcid.lower() in ref:
+                if kind == "review" and ("review" in title or "review" in ref):
+                    return True
+                if kind == "rerun" and ("rerun" in title or "reproduction" in title or "rerun" in ref):
+                    return True
+        return False
+    except ValueError:
+        return False
+
+
+def pick_local_eligible_target(
+    kind: str,
+    repo: Path,
+    login: str,
+    seen_pmcids: set[str],
+    *,
+    check_open_prs: bool = False,
+) -> dict[str, Any] | None:
+    """Select an eligible merged paper on `main` following review.md / rerun.md eligibility rules."""
     papers_root = repo / "papers"
     if not papers_root.is_dir():
         return None
     login_low = login.lower()
-    for p_yaml in sorted(papers_root.glob("PMC*/PMC*/paper.yaml")):
+    # Reverse sort prioritizes newest merged papers first
+    for p_yaml in sorted(papers_root.glob("PMC*/PMC*/paper.yaml"), reverse=True):
         pdir = p_yaml.parent
         pmcid = pdir.name
         if pmcid in seen_pmcids:
             continue
         txt = p_yaml.read_text(encoding="utf-8", errors="replace")
-        if f"contributor: {login_low}" in txt.lower():
+        if login_low and f"contributor: {login_low}" in txt.lower():
             continue
         if kind == "review":
             if "access_status: open_access_reuse" not in txt:
                 continue
+            if (pdir / "data.yaml").is_file():
+                d_txt = (pdir / "data.yaml").read_text(encoding="utf-8", errors="replace")
+                if login_low and f"contributor: {login_low}" in d_txt.lower():
+                    continue
             revs = list((pdir / "reviews").glob("*.yaml")) if (pdir / "reviews").is_dir() else []
-            if len(revs) >= 2 or (pdir / "reviews" / f"{login_low}.yaml").is_file():
+            if len(revs) >= 2 or (login_low and (pdir / "reviews" / f"{login_low}.yaml").is_file()):
+                continue
+            if check_open_prs and _has_open_pr_for(pmcid, "review"):
+                seen_pmcids.add(pmcid)
                 continue
             return {"pmcid": pmcid, "title": "", "lease_id": "", "kind": "review", "playbook_formatted": ""}
         if kind == "rerun":
             if not (pdir / "data.yaml").is_file():
                 continue
-            if (pdir / "reproductions" / f"{login_low}.yaml").is_file():
+            d_txt = (pdir / "data.yaml").read_text(encoding="utf-8", errors="replace")
+            if login_low and f"contributor: {login_low}" in d_txt.lower():
+                continue
+            if login_low and (pdir / "reproductions" / f"{login_low}.yaml").is_file():
+                continue
+            if check_open_prs and _has_open_pr_for(pmcid, "rerun"):
+                seen_pmcids.add(pmcid)
                 continue
             return {"pmcid": pmcid, "title": "", "lease_id": "", "kind": "rerun", "playbook_formatted": ""}
         if kind == "curate":
@@ -335,6 +393,11 @@ def pick_dry_run_target(kind: str, repo: Path, login: str, seen_pmcids: set[str]
                 continue
             return {"pmcid": pmcid, "title": "", "lease_id": "", "kind": "curate", "playbook_formatted": ""}
     return None
+
+
+def pick_dry_run_target(kind: str, repo: Path, login: str, seen_pmcids: set[str]) -> dict[str, Any] | None:
+    """Select an eligible local paper for offline `--dry-run` testing without calling the live desk."""
+    return pick_local_eligible_target(kind, repo, login, seen_pmcids, check_open_prs=False)
 
 
 def _build_review_pr_body(pmcid: str, res: dict[str, Any], playbook_line: str) -> str:
@@ -536,7 +599,8 @@ def run_loop(
     log(
         f"[loop] Starting {'DRY-RUN ' if dry_run else 'LIVE '}split-model loop: "
         f"curate={c_backend}:{c_model}({c_effort}), review={r_backend}({r_effort}), "
-        f"every={rev_every}, max_units={cap_units or 'unlimited'}, max_cost=${cap_cost:.2f}"
+        f"every={rev_every}, max_units={cap_units or 'unlimited'}, "
+        f"max_cost={f'${cap_cost:.2f}' if cap_cost > 0 else 'unlimited'}"
     )
 
     with run_a4b.LocalServerSession(

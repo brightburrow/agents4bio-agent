@@ -158,6 +158,36 @@ class TestLoopAndPin(unittest.TestCase):
             self.assertEqual(res2["stop_reason"], "max_consecutive_failures")
             self.assertEqual(res2["consecutive_failures"], 2)
 
+    def test_lease_from_desk_falls_back_to_local_eligible_review_and_rerun(self):
+        with tempfile.TemporaryDirectory() as td:
+            repo = Path(td)
+            p1 = repo / "papers" / "PMC9000" / "PMC9000001"
+            p1.mkdir(parents=True)
+            (p1 / "paper.yaml").write_text(
+                "access_status: open_access_reuse\nprovenance:\n  contributor: otheruser\n", encoding="utf-8"
+            )
+            (p1 / "data.yaml").write_text("provenance:\n  contributor: otheruser\n", encoding="utf-8")
+            p2 = repo / "papers" / "PMC9000" / "PMC9000002"
+            p2.mkdir(parents=True)
+            (p2 / "paper.yaml").write_text(
+                "access_status: open_access_reuse\nprovenance:\n  contributor: brightburrow\n", encoding="utf-8"
+            )
+
+            cfg = {"github_login": "brightburrow"}
+            empty_json = '{"exit_code": 1, "error": "no task of that kind is waiting"}'
+            logs = []
+            with mock.patch.object(a4b_loop, "_run", return_value=(1, empty_json, "")), \
+                 mock.patch.object(a4b_loop, "_has_open_pr_for", return_value=False), \
+                 mock.patch.object(a4b_env, "get_playbook_provenance", return_value={"formatted": "review @ sha"}):
+                cand_rev = a4b_loop.lease_from_desk("review", repo, cfg, seen_pmcids=set(), log=logs.append)
+                cand_rer = a4b_loop.lease_from_desk("rerun", repo, cfg, seen_pmcids=set(), log=logs.append)
+
+            self.assertIsNotNone(cand_rev)
+            self.assertEqual(cand_rev["pmcid"], "PMC9000001")  # skipped own paper PMC9000002
+            self.assertIsNotNone(cand_rer)
+            self.assertEqual(cand_rer["pmcid"], "PMC9000001")
+            self.assertTrue(any("no task of that kind is waiting" in line for line in logs))
+
 
 if __name__ == "__main__":
     unittest.main()
