@@ -230,20 +230,44 @@ def resolve_route(backend: str, mode: str, model_override: str, effort_override:
     return m, e, rep
 
 
+def _upsert_by_id(existing: list[Any], incoming: list[Any], id_key: str) -> list[Any]:
+    """Append items or replace in-place when an incoming dict matches an existing id_key."""
+    out = list(existing)
+    index_by_id: dict[str, int] = {}
+    for idx, item in enumerate(out):
+        if isinstance(item, dict) and item.get(id_key):
+            index_by_id[str(item[id_key])] = idx
+    for item in incoming:
+        if isinstance(item, dict) and item.get(id_key) and str(item[id_key]) in index_by_id:
+            out[index_by_id[str(item[id_key])]] = item
+        else:
+            if isinstance(item, dict) and item.get(id_key):
+                index_by_id[str(item[id_key])] = len(out)
+            out.append(item)
+    return out
+
+
 def apply_curate_patch(base_draft: dict[str, Any], patch: dict[str, Any]) -> dict[str, Any]:
     """Apply a surgical JSON patch onto an existing curate draft so repair turns never re-emit all claims.
 
     If `patch` looks like a full draft (has `claims` + `experiments` + `contexts`), accept it directly.
-    Otherwise merge `add_models`, `add_contexts`, `add_experiments`, `add_claims`, `replace_claims`
-    (dict of 0-based index strings -> replacement claim), `drop_claim_indices`, and `add_skipped_figures`.
+    Otherwise merge/upsert `add_models`, `add_contexts`, `add_experiments`, `replace_experiments`,
+    `add_claims`, `replace_claims` (dict of 0-based index strings -> replacement claim),
+    `drop_claim_indices`, and `add_skipped_figures`.
     """
     if isinstance(patch.get("claims"), list) and isinstance(patch.get("experiments"), list):
         return patch
     merged = json.loads(json.dumps(base_draft))
+    for key_add, key_dst, id_key in (
+        ("add_models", "models", "model_id"),
+        ("add_contexts", "contexts", "context_id"),
+        ("add_experiments", "experiments", "experiment_id"),
+        ("replace_experiments", "experiments", "experiment_id"),
+    ):
+        items = patch.get(key_add)
+        if isinstance(items, list) and items:
+            merged[key_dst] = _upsert_by_id(merged.get(key_dst) or [], items, id_key)
     for key_add, key_dst in (
-        ("add_models", "models"),
-        ("add_contexts", "contexts"),
-        ("add_experiments", "experiments"),
         ("add_skipped_figures", "skipped_figures"),
         ("add_run_log", "run_log"),
     ):

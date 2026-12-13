@@ -87,21 +87,22 @@ _CELL_TYPE_SYNONYMS = {
 }
 
 _ASSAY_SYNONYMS = {
-    "western blot": "western blot assay",
-    "western blotting": "western blot assay",
-    "immunoblot": "western blot assay",
-    "immunoblotting": "western blot assay",
-    "rt-qpcr": "RT-qPCR",
-    "qrt-pcr": "RT-qPCR",
-    "qpcr": "RT-qPCR",
-    "real-time pcr": "RT-qPCR",
-    "quantitative pcr": "RT-qPCR",
-    "rna-seq": "RNA-seq",
-    "rnaseq": "RNA-seq",
+    "western blot": "OBI:0000854",
+    "western blotting": "OBI:0000854",
+    "immunoblot": "OBI:0000854",
+    "immunoblotting": "OBI:0000854",
+    "rt-qpcr": "OBI:0000911",
+    "qrt-pcr": "OBI:0000911",
+    "qpcr": "OBI:0000911",
+    "real-time pcr": "OBI:0000911",
+    "quantitative pcr": "OBI:0000911",
+    "rna-seq": "OBI:0001271",
+    "rnaseq": "OBI:0001271",
+    "bulk rna-seq": "OBI:0001271",
     "scrna-seq": "single-cell RNA sequencing",
     "flow cytometry": "flow cytometry assay",
     "facs": "flow cytometry assay",
-    "elisa": "ELISA",
+    "elisa": "OBI:0000661",
     "immunofluorescence": "immunofluorescence assay",
     "ihc": "immunohistochemistry",
     "immunohistochemistry": "immunohistochemistry",
@@ -401,6 +402,10 @@ class RegistryResolver:
             s = s[len("UNRESOLVED:"):].strip()
         queries = [s]
         mapped = _ASSAY_SYNONYMS.get(s.casefold())
+        if mapped and re.fullmatch(r"(?:OBI|EFO):\d+", mapped) and self.reg.exists(mapped, {"assay"}):
+            self.stats["lookups"] += 1
+            self.stats["resolved"] += 1
+            return mapped
         if mapped and mapped.casefold() != s.casefold():
             queries.append(mapped)
         for q in queries:
@@ -420,8 +425,10 @@ class RegistryResolver:
                 self.stats["resolved"] += 1
                 return tid
         self.stats["unresolved"] += 1
-        safe_words = re.sub(r"[^A-Za-z0-9 _/+().:-]+", " ", s).strip() or "assay"
-        return f"UNRESOLVED:{safe_words[:120]}"
+        safe_words = re.sub(r"\s+", " ", re.sub(r"[^A-Za-z0-9 _/+().:-]+", " ", s)).strip() or "assay"
+        if len(safe_words) > 78:
+            safe_words = safe_words[:78].rsplit(" ", 1)[0].strip() or safe_words[:78]
+        return f"UNRESOLVED:{safe_words}"
 
 
 # ---- PTM & Quantity Normalization ------------------------------------------------------------------------------------
