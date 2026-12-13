@@ -292,13 +292,7 @@ def cmd_check_local(args: argparse.Namespace) -> int:
         argv = local_llm.launch_argv(s)
     except local_llm.LocalServerError as exc:
         argv_err = str(exc)
-    model_path = ""
-    model_exists = None
-    if "-m" in argv:
-        idx = argv.index("-m")
-        if idx + 1 < len(argv):
-            model_path = argv[idx + 1]
-            model_exists = os.path.isfile(model_path)
+    gguf_info = local_llm.inspect_gguf_args(argv)
     up = local_llm.server_up(s["base_url"], local_llm.api_key_for(s))
     served = []
     if up:
@@ -306,6 +300,7 @@ def cmd_check_local(args: argparse.Namespace) -> int:
             served = local_llm.list_models(s["base_url"], local_llm.api_key_for(s))
         except local_llm.LocalServerError:
             served = []
+    files_ok = (gguf_info["gguf_exists"] is not False) and (gguf_info["draft_gguf_exists"] is not False)
     rep = {
         "backend": args.backend,
         "base_url": s["base_url"],
@@ -316,9 +311,12 @@ def cmd_check_local(args: argparse.Namespace) -> int:
         "lmstudio_llama_server": llama_bin,
         "launch_argv": argv,
         "launch_error": argv_err,
-        "gguf_path": model_path,
-        "gguf_exists": model_exists,
-        "ready": bool((up or (argv and not argv_err and (model_exists is not False)))),
+        "gguf_path": gguf_info["gguf_path"],
+        "gguf_exists": gguf_info["gguf_exists"],
+        "missing_shards": gguf_info["missing_shards"],
+        "draft_gguf_path": gguf_info["draft_gguf_path"],
+        "draft_gguf_exists": gguf_info["draft_gguf_exists"],
+        "ready": bool((up or (argv and not argv_err and files_ok))),
     }
     print(json.dumps(rep, indent=2))
     return 0 if rep["ready"] else 1

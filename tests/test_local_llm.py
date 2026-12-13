@@ -172,6 +172,27 @@ class TestLocalLLM(unittest.TestCase):
             finally:
                 srv.stop()
 
+    def test_inspect_gguf_args_split_shards_and_draft_model(self):
+        with tempfile.TemporaryDirectory() as td:
+            s1 = Path(td) / "Qwen4-35B-A3B-UD-Q6_K_XL-00001-of-00002.gguf"
+            s2 = Path(td) / "Qwen4-35B-A3B-UD-Q6_K_XL-00002-of-00002.gguf"
+            draft = Path(td) / "mtp-Qwen4-35B-A3B-Q8_0.gguf"
+            s1.write_bytes(b"gguf1")
+
+            # Shard 2 missing & draft missing
+            info = local_llm.inspect_gguf_args(["llama-server", "-m", str(s1), "-md", str(draft)])
+            self.assertFalse(info["gguf_exists"])
+            self.assertEqual(info["missing_shards"], [str(s2)])
+            self.assertFalse(info["draft_gguf_exists"])
+
+            # Both shards + draft present
+            s2.write_bytes(b"gguf2")
+            draft.write_bytes(b"mtp")
+            info2 = local_llm.inspect_gguf_args(["llama-server", "-m", str(s1), "--spec-draft-model", str(draft)])
+            self.assertTrue(info2["gguf_exists"])
+            self.assertEqual(info2["missing_shards"], [])
+            self.assertTrue(info2["draft_gguf_exists"])
+
 
 if __name__ == "__main__":
     unittest.main()

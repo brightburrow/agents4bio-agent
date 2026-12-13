@@ -51,8 +51,8 @@ PRESETS: dict[str, dict[str, str]] = {
 LOCAL_BACKENDS = tuple(PRESETS)
 DEFAULT_URLS = {k: v["base_url"] for k, v in PRESETS.items()}
 DEFAULT_MAX_TOKENS = 32768
-DEFAULT_LAUNCH_WAIT_S = 900
-REQUEST_TIMEOUT_CAP_S = 1200
+DEFAULT_LAUNCH_WAIT_S = 1500
+REQUEST_TIMEOUT_CAP_S = 1500
 LMSTUDIO_LLAMA_SERVER = "{lmstudio_llama_server}"
 
 _THINK_TAG_RE = re.compile(r"<think>.*?</think>", re.DOTALL | re.IGNORECASE)
@@ -297,6 +297,46 @@ def chat(
 # ---- Headless LM Studio llama-server / MTPLX launcher (no GUI app) ---------------------------------------------------
 
 _VER_RE = re.compile(r"(\d+)\.(\d+)\.(\d+)")
+_SPLIT_GGUF_RE = re.compile(r"^(.*)-(\d{5})-of-(\d{5})\.gguf$", re.IGNORECASE)
+
+
+def _flag_value(argv: list[str], flags: tuple[str, ...]) -> str:
+    for i, tok in enumerate(argv):
+        if tok in flags and i + 1 < len(argv):
+            return argv[i + 1]
+        for f in flags:
+            if tok.startswith(f + "="):
+                return tok.split("=", 1)[1]
+    return ""
+
+
+def inspect_gguf_args(argv: list[str]) -> dict[str, Any]:
+    """Check `-m/--model` (including all split GGUF shards) and `-md/--spec-draft-model` paths."""
+    model_path = _flag_value(argv, ("-m", "--model"))
+    model_exists: bool | None = None
+    missing_shards: list[str] = []
+    if model_path:
+        m = _SPLIT_GGUF_RE.match(model_path)
+        if m:
+            prefix, _idx_s, total_s = m.group(1), m.group(2), m.group(3)
+            total = int(total_s)
+            for k in range(1, total + 1):
+                shard = f"{prefix}-{k:05d}-of-{total:05d}.gguf"
+                if not os.path.isfile(shard):
+                    missing_shards.append(shard)
+            model_exists = os.path.isfile(model_path) and not missing_shards
+        else:
+            model_exists = os.path.isfile(model_path)
+
+    draft_path = _flag_value(argv, ("-md", "--spec-draft-model", "--model-draft"))
+    draft_exists: bool | None = os.path.isfile(draft_path) if draft_path else None
+    return {
+        "gguf_path": model_path,
+        "gguf_exists": model_exists,
+        "missing_shards": missing_shards,
+        "draft_gguf_path": draft_path,
+        "draft_gguf_exists": draft_exists,
+    }
 
 
 def find_lmstudio_llama_server(home: str = "") -> str:
@@ -429,6 +469,12 @@ def ensure_server(
         raise LocalServerError(
             f"No server answering at {settings['base_url']} and no `launch` command configured in state/config.json."
         )
+    gguf_info = inspect_gguf_args(argv)
+    if gguf_info["gguf_exists"] is False:
+        missing = gguf_info["missing_shards"] or [gguf_info["gguf_path"]]
+        raise LocalServerError(f"Configured GGUF file(s) not found on disk: {', '.join(missing)}")
+    if gguf_info["draft_gguf_exists"] is False:
+        raise LocalServerError(f"Configured draft GGUF file not found on disk: {gguf_info['draft_gguf_path']}")
     log(f"No server at {settings['base_url']}: launching headless {os.path.basename(argv[0])} (log: {log_path})")
     srv = ManagedServer(argv, log_path)
     srv.start()

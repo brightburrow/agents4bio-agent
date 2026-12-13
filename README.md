@@ -79,7 +79,7 @@ cat state/loop_status.json && python3 scripts/helper.py stats
 
 ### Running on Local Models (Headless LM Studio `llama-server` — No GUI App)
 
-`scripts/local_llm.py` discovers LM Studio's bundled `llama-server` directly under `~/.lmstudio/extensions/backends/` (picking the newest `llama.cpp` backend by semver, e.g. `2.86.1`), launches it headlessly in its own process group (`--jinja -ngl 999 -fa on -c 65536`), keeps macOS awake with `caffeinate`, reuses an already-running server at `base_url` if healthy, and shuts down only servers it started (unless `--keep-server` is passed). **The LM Studio GUI app is never launched.**
+`scripts/local_llm.py` discovers LM Studio's bundled `llama-server` directly under `~/.lmstudio/extensions/backends/` (picking the newest `llama.cpp` backend by semver, e.g. `2.86.1`), launches it headlessly in its own process group (recommended: `unsloth/Qwen4-35B-A3B-GGUF` `UD-Q6_K_XL` + `MTP/mtp-Qwen4-35B-A3B-Q8_0.gguf` with `--spec-type draft-mtp --spec-draft-n-max 3 --lazy-mode auto -ngl 999 -ngld 999 -fa on -c 65536 -np 1 --jinja`, ~33 GiB active RAM / ~32 tok/s on 64 GB Apple Silicon), validates split GGUF shards and optional `-md` draft files before launch, keeps macOS awake with `caffeinate`, reuses an already-running server at `base_url` if healthy, and shuts down only servers it started (unless `--keep-server` is passed). **The LM Studio GUI app is never launched.**
 
 ```bash
 # Verify bundled llama-server binary, GGUF path, and endpoint
