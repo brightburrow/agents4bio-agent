@@ -49,8 +49,8 @@
     "close_tab_on_close": true
   },
   "loop": {
-    "curate_backend": "gemini_handoff",
-    "curate_model": "Hydrogen",
+    "curate_backend": "agy",
+    "curate_model": "gemini-4-hydrogen",
     "curate_effort": "medium",
     "review_backend": "lmstudio",
     "review_model": "",

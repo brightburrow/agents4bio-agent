@@ -62,21 +62,18 @@ python3 scripts/helper.py check-local --backend lmstudio
 
 ### Hands-Free Continuous Split-Model Loop (`--mode loop`)
 
-Run indefinitely (or up to a cloud dollar/unit cap) straight from your terminal with zero supervisor tokens — automatically curating with **Gemini 4 Hydrogen (`medium`)** (via **Gemini Web `gemini_handoff`** at `$0` API spend or `agy`), reviewing every 3rd paper locally at **$0** via **headless LM Studio `llama-server` (`Qwen4 35B-A3B xhigh`)**, mixing in 0-token Python data reruns (capped at 5/24h), renewing active desk leases in the background, spacing PRs by >= 65s, and stopping cleanly on `touch state/stop_requested`, `SIGTERM`, budget limit, human/quota gates, 3 consecutive failures, or real upstream playbook changes:
+Run indefinitely (or up to a cloud dollar/unit cap) straight from your terminal with zero supervisor tokens — automatically curating with **Gemini 4 Hydrogen (`medium`)** (defaulting to `agy`, with optional **Gemini Web `gemini_handoff`** at `$0` API spend), reviewing every 3rd paper locally at **$0** via **headless LM Studio `llama-server` (`Qwen4 35B-A3B xhigh`)**, mixing in 0-token Python data reruns (capped at 5/24h), renewing active desk leases in the background, spacing PRs by >= 65s, and stopping cleanly on `touch state/stop_requested`, `SIGTERM`, budget limit, human/quota gates, 3 consecutive failures, or real upstream playbook changes:
 
 ```bash
-# Verify Gemini Web handoff (isolated Chrome CDP) and local LM Studio server
-python3 scripts/helper.py check-handoff --launch
-python3 scripts/helper.py check-local --backend lmstudio
-
 # Rehearse safely offline first (zero GitHub writes)
 python3 scripts/run_a4b.py --mode loop --dry-run --max-units 2
 
-# Run live continuously at $0 API cost (Gemini Web Hydrogen Medium curate + local Qwen4 xhigh review + 0-token rerun)
-python3 scripts/run_a4b.py --mode loop --curate-backend gemini_handoff --curate-model Hydrogen --curate-effort medium --max-cost-usd 0 --keep-server
+# Run live continuously with a $5 cloud cap (default: agy Hydrogen Medium curate + local Qwen4 xhigh review + 0-token rerun)
+python3 scripts/run_a4b.py --mode loop --max-cost-usd 5.0 --keep-server
 
-# Or run live with Antigravity CLI curation and a $5 cloud cap
-python3 scripts/run_a4b.py --mode loop --curate-backend agy --max-cost-usd 5.0 --keep-server
+# Optional: run curations via Gemini Web handoff ($0 API cost; requires agy-gemini-handoff on macOS)
+python3 scripts/helper.py check-handoff --launch
+python3 scripts/run_a4b.py --mode loop --curate-backend gemini_handoff --curate-model Hydrogen --curate-effort medium --max-cost-usd 0 --keep-server
 
 # Run an unlimited $0 local-only claim review loop (Qwen4 xhigh via headless LM Studio)
 python3 scripts/run_a4b.py --mode loop --only review --max-cost-usd 0 --keep-server
