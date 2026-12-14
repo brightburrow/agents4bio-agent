@@ -46,7 +46,7 @@ git clone --filter=blob:none --depth 1 https://github.com/Harlan144/Agents4Bio.g
 #      git clone --filter=blob:none --depth 1 https://github.com/<your-github-login>/Agents4Bio.git vendor/Agents4Bio
 #      git -C vendor/Agents4Bio remote add upstream https://github.com/Harlan144/Agents4Bio.git
 python3 -m venv .venv
-.venv/bin/pip install -e vendor/Agents4Bio openpyxl
+.venv/bin/pip install -e "vendor/Agents4Bio[datasets]"
 
 # 3. Fetch or build the shared SQLite registry index outside git
 A4B_REGISTRY_INDEX=~/.cache/a4b/registry_index .venv/bin/a4b fetch-registry-index
