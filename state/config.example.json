@@ -29,11 +29,28 @@
       "model": "claude-sonnet-5-5",
       "effort": "medium",
       "reported_model": "claude-sonnet-5-5"
+    },
+    "curate_gemini_handoff": {
+      "model": "Hydrogen",
+      "effort": "medium",
+      "reported_model": "gemini-4-hydrogen-medium"
+    },
+    "review_gemini_handoff": {
+      "model": "Hydrogen",
+      "effort": "medium",
+      "reported_model": "gemini-4-hydrogen-medium"
     }
   },
+  "gemini_handoff": {
+    "mode": "chat",
+    "model": "Hydrogen",
+    "thinking": "medium",
+    "timeout_s": 600,
+    "close_tab_on_close": true
+  },
   "loop": {
-    "curate_backend": "agy",
-    "curate_model": "gemini-4-hydrogen",
+    "curate_backend": "gemini_handoff",
+    "curate_model": "Hydrogen",
     "curate_effort": "medium",
     "review_backend": "lmstudio",
     "review_model": "",

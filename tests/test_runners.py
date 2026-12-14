@@ -14,6 +14,7 @@ import a4b_env  # noqa: E402
 import agy_cli  # noqa: E402
 import benchmark  # noqa: E402
 import claude_cli  # noqa: E402
+import gemini_handoff_cli  # noqa: E402
 import helper  # noqa: E402
 import local_llm  # noqa: E402
 import run_a4b  # noqa: E402
@@ -160,6 +161,65 @@ class TestRunnersAndBenchmark(unittest.TestCase):
         self.assertEqual(a4b_env.validate_pmcid("PMC13858687"), "PMC13858687")
         rc = run_a4b.main(["--mode", "curate", "--pmcid", "../escape", "--dry-run"])
         self.assertEqual(rc, 2)
+
+    def test_gemini_handoff_cmd_splitting_and_exit_codes(self):
+        self.assertEqual(gemini_handoff_cli.normalize_model("gemini-4-hydrogen"), "Hydrogen")
+        self.assertEqual(gemini_handoff_cli.normalize_thinking("medium"), "medium")
+        self.assertEqual(
+            gemini_handoff_cli.reported_model_name("Hydrogen", "medium"),
+            "gemini-4-hydrogen-medium",
+        )
+        bm, eff, rep = run_a4b.resolve_route("gemini_handoff", "curate", "", "", {})
+        self.assertEqual((bm, eff, rep), ("Hydrogen", "medium", "gemini-4-hydrogen-medium"))
+
+        with tempfile.TemporaryDirectory() as td:
+            fake_cli = Path(td) / "gemini_handoff.py"
+            fake_cli.write_text("#!/usr/bin/env python3\n", encoding="utf-8")
+
+            # Oversized paper digest moves untrusted PAPER_TEXT into an attachment inside allowed-root cwd
+            big_prompt = (
+                "Rubric header\n<<<PAPER_TEXT\n"
+                + ("Sentence text here.\n" * 3000)
+                + "PAPER_TEXT>>>\nReply with JSON."
+            )
+            short_p, atts = gemini_handoff_cli._split_large_prompt(big_prompt, td, inline_max_bytes=4096)
+            self.assertEqual(len(atts), 1)
+            self.assertTrue(Path(atts[0]).is_file())
+            self.assertIn("paper_input.txt", short_p)
+            self.assertLess(len(short_p), 2000)
+
+            # Verify structured exit code handling (0=SUCCESS, 10=HUMAN_GATE, 12=QUOTA_LIMIT, 15=SECRET_BLOCKED)
+            def _fake_run_rc(rc: int, payload: dict):
+                return mock.Mock(returncode=rc, stdout=__import__("json").dumps(payload), stderr="")
+
+            with mock.patch("subprocess.run", return_value=_fake_run_rc(0, {"ok": True, "reply": '{"ok": true}', "tab_id": "T1", "active_model": "Hydrogen"})):
+                st, reply, u, meta = gemini_handoff_cli.invoke_gemini_handoff(
+                    cli_path=str(fake_cli), prompt="hi", session_key="agents4bio:curate:PMC1234567",
+                    cwd=td, model="Hydrogen", thinking="medium", first=True,
+                )
+            self.assertEqual(st, "SUCCESS")
+            self.assertEqual(reply, '{"ok": true}')
+            self.assertEqual(u["cost_usd"], 0.0)
+            self.assertEqual(meta["tab_id"], "T1")
+
+            with mock.patch("subprocess.run", return_value=_fake_run_rc(10, {"ok": False, "error": "CAPTCHA detected"})):
+                st10, _, _, _ = gemini_handoff_cli.invoke_gemini_handoff(
+                    cli_path=str(fake_cli), prompt="hi", session_key="s", cwd=td,
+                )
+            self.assertEqual(st10, "HUMAN_GATE")
+
+            with mock.patch("subprocess.run", return_value=_fake_run_rc(12, {"ok": False, "error": "usage limit reached"})):
+                st12, _, _, _ = gemini_handoff_cli.invoke_gemini_handoff(
+                    cli_path=str(fake_cli), prompt="hi", session_key="s", cwd=td,
+                )
+            self.assertEqual(st12, "QUOTA_LIMIT")
+
+            with mock.patch("subprocess.run", return_value=_fake_run_rc(15, {"ok": False, "error": "blocked", "findings": ["secret"]})):
+                st15, msg15, _, _ = gemini_handoff_cli.invoke_gemini_handoff(
+                    cli_path=str(fake_cli), prompt="hi", session_key="s", cwd=td,
+                )
+            self.assertEqual(st15, "SECRET_BLOCKED")
+            self.assertIn("secret", msg15)
 
 
 if __name__ == "__main__":

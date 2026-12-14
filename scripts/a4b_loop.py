@@ -39,6 +39,7 @@ if str(HERE) not in sys.path:
 
 import a4b_builder  # noqa: E402
 import a4b_env  # noqa: E402
+import gemini_handoff_cli  # noqa: E402
 import local_llm  # noqa: E402
 
 STOP_FILE = a4b_env.STATE_DIR / "stop_requested"
@@ -156,11 +157,13 @@ def check_git_remotes(repo: Path) -> None:
 
 def default_loop_settings(cfg: dict[str, Any]) -> dict[str, Any]:
     raw = dict(cfg.get("loop") or {})
-    curate_agy = (cfg.get("a4b_routing") or {}).get("curate_agy") or {}
+    c_backend = str(raw.get("curate_backend") or "agy")
+    routing = cfg.get("a4b_routing") or {}
+    curate_route = routing.get(f"curate_{c_backend}") or routing.get("curate_agy") or {}
     return {
-        "curate_backend": str(raw.get("curate_backend") or "agy"),
-        "curate_model": str(raw.get("curate_model") or curate_agy.get("model") or "gemini-4-hydrogen"),
-        "curate_effort": str(raw.get("curate_effort") or curate_agy.get("effort") or "medium"),
+        "curate_backend": c_backend,
+        "curate_model": str(raw.get("curate_model") or curate_route.get("model") or ("Hydrogen" if c_backend == "gemini_handoff" else "gemini-4-hydrogen")),
+        "curate_effort": str(raw.get("curate_effort") or curate_route.get("effort") or "medium"),
         "review_backend": str(raw.get("review_backend") or "lmstudio"),
         "review_model": str(raw.get("review_model") or ""),
         "review_effort": str(raw.get("review_effort") or "xhigh"),
@@ -787,6 +790,18 @@ def run_loop(
     if not pin.get("ok") or not pin.get("registry_index_ready"):
         raise RuntimeError(f"Preflight failed ({pin.get('status')}): {pin.get('diffs')}")
 
+    uses_handoff = (
+        (only_kind in ("", "curate") and c_backend == "gemini_handoff")
+        or (only_kind in ("", "review") and r_backend == "gemini_handoff")
+    )
+    if not dry_run and uses_handoff:
+        hs = gemini_handoff_cli.handoff_settings(cfg, str(a4b_env.WORKSPACE))
+        doc = gemini_handoff_cli.run_doctor(
+            hs["cli_path"], python_bin=hs["python_bin"], launch=True, port=hs["port"]
+        )
+        if not doc.get("ok"):
+            raise RuntimeError(f"gemini-handoff preflight failed: {doc.get('message') or 'not ready'}")
+
     status_doc: dict[str, Any] = {
         "started_at": datetime.datetime.now(datetime.timezone.utc).isoformat(timespec="seconds"),
         "state": "running",
@@ -963,13 +978,17 @@ def run_loop(
                                 if dry_run
                                 else (repo / "papers" / shard / pmcid)
                             )
+                            cur_timeout = (
+                                900.0 if c_backend in local_llm.LOCAL_BACKENDS
+                                else (600.0 if c_backend == "gemini_handoff" else 360.0)
+                            )
                             res = run_a4b.run_curate_one(
                                 pmcid,
                                 out_dir=out_dir,
                                 backend=c_backend,
                                 model=c_model,
                                 effort=c_effort,
-                                timeout_s=360.0 if c_backend not in local_llm.LOCAL_BACKENDS else 900.0,
+                                timeout_s=cur_timeout,
                                 min_words=min_words,
                                 offline_text=dry_run,
                                 cfg=cfg,
@@ -1035,6 +1054,10 @@ def run_loop(
                                 if dry_run
                                 else (pdir / "reviews" / f"{login.lower()}.yaml")
                             )
+                            rev_timeout = (
+                                1500.0 if r_backend in local_llm.LOCAL_BACKENDS
+                                else (600.0 if r_backend == "gemini_handoff" else 240.0)
+                            )
                             res = run_a4b.run_review_one(
                                 pmcid,
                                 paper_dir=pdir,
@@ -1045,7 +1068,7 @@ def run_loop(
                                 backend=r_backend,
                                 model=r_model,
                                 effort=r_effort,
-                                timeout_s=1500.0 if r_backend in local_llm.LOCAL_BACKENDS else 240.0,
+                                timeout_s=rev_timeout,
                                 cfg=cfg,
                             )
                             cost = float((res.get("metrics") or {}).get("est_api_usd") or 0.0)
@@ -1152,6 +1175,12 @@ def run_loop(
                     active_branch = ""
                     if "stop_requested" in err_s:
                         status_doc["stop_reason"] = "stop_requested"
+                        break
+                    if "status=reader_human_gate" in err_s:
+                        status_doc["stop_reason"] = "gemini_handoff_human_gate"
+                        break
+                    if "status=reader_quota_limit" in err_s:
+                        status_doc["stop_reason"] = "gemini_handoff_quota_limit"
                         break
 
                 write_status(status_doc, status_file)

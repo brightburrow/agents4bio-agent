@@ -33,10 +33,11 @@ import a4b_digest  # noqa: E402
 import agy_cli  # noqa: E402
 import benchmark  # noqa: E402
 import claude_cli  # noqa: E402
+import gemini_handoff_cli  # noqa: E402
 import helper  # noqa: E402
 import local_llm  # noqa: E402
 
-BACKENDS = ("agy", "claude", "lmstudio", "mtplx")
+BACKENDS = ("agy", "claude", "gemini_handoff", "lmstudio", "mtplx")
 
 CURATE_READER_NOTE = (
     "You are the headless biology reader for Agents for Biology. You have NO tools: answer strictly "
@@ -73,6 +74,7 @@ class BareReader:
         system_prompt: str,
         timeout_s: float = 300.0,
         cfg: dict[str, Any] | None = None,
+        session_key: str = "",
         agy_bin: str = "",
         claude_bin: str = "",
     ):
@@ -82,14 +84,31 @@ class BareReader:
         self.system_prompt = system_prompt
         self.timeout_s = timeout_s
         self.cfg = cfg or {}
+        self.session_key = session_key
         self.cwd = tempfile.mkdtemp(prefix="a4b-reader-")
         self.conv_id = ""
         self.messages: list[dict[str, str]] = []
         self.usage: dict[str, Any] = {}
         self.agy_bin = agy_cli.find_agy(agy_bin, str(a4b_env.WORKSPACE)) if backend == "agy" else ""
         self.claude_bin = claude_cli.find_claude(claude_bin, str(a4b_env.WORKSPACE)) if backend == "claude" else ""
+        self.handoff_cfg = (
+            gemini_handoff_cli.handoff_settings(self.cfg, str(a4b_env.WORKSPACE))
+            if backend == "gemini_handoff"
+            else {}
+        )
+        self.handoff_round = 0
+        self.handoff_tab_id = ""
 
     def close(self) -> None:
+        if self.backend == "gemini_handoff" and self.session_key:
+            gemini_handoff_cli.cleanup_session(
+                cli_path=str(self.handoff_cfg.get("cli_path") or ""),
+                session_key=self.session_key,
+                tab_id=self.handoff_tab_id,
+                python_bin=str(self.handoff_cfg.get("python_bin") or "python3"),
+                port=self.handoff_cfg.get("port"),
+                close_tab=bool(self.handoff_cfg.get("close_tab_on_close", True)),
+            )
         shutil.rmtree(self.cwd, ignore_errors=True)
 
     def ask(self, prompt: str, first: bool) -> tuple[str, str]:
@@ -112,6 +131,38 @@ class BareReader:
                 self.timeout_s, self.cwd, resume="" if first else self.conv_id,
             )
             self.usage = claude_cli.merge_claude_usage(self.usage, u) if self.usage else u
+            return status, reply
+
+        if self.backend == "gemini_handoff":
+            cli_path = str(self.handoff_cfg.get("cli_path") or "")
+            if not cli_path:
+                return "ERROR", "agy-gemini-handoff CLI not found (set gemini_handoff.cli_path or AGY_GEMINI_HANDOFF_CLI)"
+            self.handoff_round += 1
+            skey = self.session_key or f"agents4bio:adhoc:{os.getpid()}"
+            self.session_key = skey
+            full_prompt = (self.system_prompt + "\n\n---\n\n" + prompt) if first else prompt
+            status, reply, u, meta = gemini_handoff_cli.invoke_gemini_handoff(
+                cli_path=cli_path,
+                prompt=full_prompt,
+                session_key=skey,
+                cwd=self.cwd,
+                model=self.model or str(self.handoff_cfg.get("model") or gemini_handoff_cli.DEFAULT_MODEL),
+                thinking=self.effort or str(self.handoff_cfg.get("thinking") or gemini_handoff_cli.DEFAULT_THINKING),
+                mode=str(self.handoff_cfg.get("mode") or gemini_handoff_cli.DEFAULT_MODE),
+                timeout_s=self.timeout_s,
+                first=first,
+                round_idx=self.handoff_round,
+                inline_max_bytes=int(self.handoff_cfg.get("inline_max_bytes") or gemini_handoff_cli.DEFAULT_INLINE_MAX_BYTES),
+                python_bin=str(self.handoff_cfg.get("python_bin") or "python3"),
+                port=self.handoff_cfg.get("port"),
+            )
+            if meta.get("tab_id"):
+                self.handoff_tab_id = str(meta["tab_id"])
+            if u:
+                self.usage["num_turns"] = int(self.usage.get("num_turns") or 0) + int(u.get("num_turns") or 1)
+                self.usage["cost_usd"] = 0.0
+                if u.get("models"):
+                    self.usage["models"] = sorted(set(self.usage.get("models") or []) | set(u["models"]))
             return status, reply
 
         # Local OpenAI-compatible server (lmstudio / mtplx)
@@ -237,6 +288,16 @@ def resolve_route(backend: str, mode: str, model_override: str, effort_override:
         rep = ls["reported_model"] if (ls["reported_model"] and not model_override) else (
             f"{m.rsplit('/', 1)[-1]}-{e}" if m else f"{backend}-local-{e}"
         )
+        return m, e, rep
+    if backend == "gemini_handoff":
+        hs = gemini_handoff_cli.handoff_settings(cfg, str(a4b_env.WORKSPACE))
+        route = routing.get(f"{mode}_gemini_handoff") or {}
+        m = gemini_handoff_cli.normalize_model(model_override or route.get("model") or hs["model"])
+        e = gemini_handoff_cli.normalize_thinking(effort_override or route.get("effort") or hs["thinking"])
+        if model_override or effort_override:
+            rep = gemini_handoff_cli.reported_model_name(m, e)
+        else:
+            rep = route.get("reported_model") or hs["reported_model"] or gemini_handoff_cli.reported_model_name(m, e)
         return m, e, rep
     key = f"{mode}_{backend}"
     route = routing.get(key) or {}
@@ -380,7 +441,11 @@ def run_curate_one(
     repo = a4b_env.resolve_repo_dir(cfg)
     bm, eff, rep_model = resolve_route(backend, "curate", model, effort, cfg)
     contributor = cfg.get("github_login") or "contributor"
-    agent_name = "agy" if backend == "agy" else ("claude-code" if backend == "claude" else backend)
+    agent_name = (
+        "agy" if backend == "agy"
+        else ("claude-code" if backend == "claude"
+              else ("gemini-handoff" if backend == "gemini_handoff" else backend))
+    )
     reg_ver = a4b_env.read_registry_version(repo)
 
     t0 = time.time()
@@ -429,6 +494,7 @@ def run_curate_one(
         system_prompt=CURATE_READER_NOTE + "\n\n" + rubric,
         timeout_s=timeout_s,
         cfg=cfg,
+        session_key=f"agents4bio:curate:{pmcid}",
     )
 
     first_prompt = (
@@ -616,6 +682,7 @@ def run_review_one(
         system_prompt=REVIEW_READER_NOTE + "\n\n" + rubric,
         timeout_s=timeout_s,
         cfg=cfg,
+        session_key=f"agents4bio:review:{pmcid}",
     )
 
     first_prompt = (
@@ -843,13 +910,17 @@ def main(argv: list[str] | None = None) -> int:
                     return 2
                 out_dir = repo / "papers" / args.pmcid[:7] / args.pmcid
             min_w = 0 if args.allow_abstract_only else (args.min_words if args.min_words is not None else 0)
+            cur_timeout = (
+                max(args.timeout, 900.0) if args.backend in local_llm.LOCAL_BACKENDS
+                else (max(args.timeout, 600.0) if args.backend == "gemini_handoff" else args.timeout)
+            )
             res = run_curate_one(
                 args.pmcid,
                 out_dir=out_dir,
                 backend=args.backend,
                 model=args.model,
                 effort=args.effort,
-                timeout_s=args.timeout if args.backend not in local_llm.LOCAL_BACKENDS else max(args.timeout, 900.0),
+                timeout_s=cur_timeout,
                 min_words=min_w,
                 offline_text=not args.verify_licence,
                 cfg=cfg,
@@ -879,6 +950,10 @@ def main(argv: list[str] | None = None) -> int:
         else:
             out_file = pdir / "reviews" / f"{rev_login}.yaml"
 
+        rev_timeout = (
+            max(args.timeout, 900.0) if args.backend in local_llm.LOCAL_BACKENDS
+            else (max(args.timeout, 600.0) if args.backend == "gemini_handoff" else args.timeout)
+        )
         res = run_review_one(
             args.pmcid,
             paper_dir=pdir,
@@ -889,7 +964,7 @@ def main(argv: list[str] | None = None) -> int:
             backend=args.backend,
             model=args.model,
             effort=args.effort,
-            timeout_s=args.timeout if args.backend not in local_llm.LOCAL_BACKENDS else max(args.timeout, 900.0),
+            timeout_s=rev_timeout,
             cfg=cfg,
         )
         print(json.dumps(res, indent=2))

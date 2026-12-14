@@ -32,6 +32,7 @@ a4b_env.reexec_in_venv_if_needed()
 import a4b_builder  # noqa: E402
 import a4b_digest  # noqa: E402
 import benchmark  # noqa: E402
+import gemini_handoff_cli  # noqa: E402
 import local_llm  # noqa: E402
 
 
@@ -326,6 +327,19 @@ def cmd_check_local(args: argparse.Namespace) -> int:
     return 0 if rep["ready"] else 1
 
 
+def cmd_check_handoff(args: argparse.Namespace) -> int:
+    cfg = a4b_env.load_config(args.config)
+    hs = gemini_handoff_cli.handoff_settings(cfg, str(a4b_env.WORKSPACE))
+    rep = gemini_handoff_cli.run_doctor(
+        hs["cli_path"], python_bin=hs["python_bin"], launch=bool(args.launch), port=hs["port"]
+    )
+    rep["configured_mode"] = hs["mode"]
+    rep["configured_model"] = hs["model"]
+    rep["configured_thinking"] = hs["thinking"]
+    print(json.dumps(rep, indent=2))
+    return 0 if rep.get("ok") else 1
+
+
 def cmd_stats(args: argparse.Namespace) -> int:
     rep = benchmark.summarize_run_log(Path(args.run_log), args.mode)
     if args.json:
@@ -392,6 +406,9 @@ def main(argv: list[str] | None = None) -> int:
     p_cl = sub.add_parser("check-local", help="Check local LM Studio llama-server / MTPLX binary, launch cmd, and status")
     p_cl.add_argument("--backend", default="lmstudio", choices=local_llm.LOCAL_BACKENDS)
 
+    p_ch = sub.add_parser("check-handoff", help="Check agy-gemini-handoff CLI, isolated Chrome CDP, and Gemini Web sign-in")
+    p_ch.add_argument("--launch", action="store_true", help="Launch isolated Chrome if not listening")
+
     p_st = sub.add_parser("stats")
     p_st.add_argument("--run-log", default=str(a4b_env.RUN_LOG_PATH))
     p_st.add_argument("--mode", default="")
@@ -401,6 +418,7 @@ def main(argv: list[str] | None = None) -> int:
     dispatch = {
         "check-a4b": cmd_check_a4b,
         "check-local": cmd_check_local,
+        "check-handoff": cmd_check_handoff,
         "prep": cmd_prep,
         "build": cmd_build,
         "review-prep": cmd_review_prep,

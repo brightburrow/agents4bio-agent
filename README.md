@@ -2,7 +2,7 @@
 
 A token-efficient, model-switch-safe workspace, deterministic Format 0.4 compiler, and offline A/B benchmark toolkit for contributing to **[Agents for Biology](https://agents4bio.com)** (`Harlan144/Agents4Bio`), modeled on the proven architecture of [`brightburrow/raredx-agent`](https://github.com/brightburrow/raredx-agent).
 
-Runs on **Gemini** ([Google Antigravity](https://antigravity.google) via `agy -p` or `run_workflow`), **Claude** ([Claude Code](https://code.claude.com) via `claude -p`), or **local models** ([LM Studio](https://lmstudio.ai) / [MTPLX](https://mtplx.com)).
+Runs on **Gemini** ([Google Antigravity](https://antigravity.google) via `agy -p` / `run_workflow`, or **Gemini Web** via `agy-gemini-handoff`), **Claude** ([Claude Code](https://code.claude.com) via `claude -p`), or **local models** ([LM Studio](https://lmstudio.ai) / [MTPLX](https://mtplx.com)).
 
 ---
 
@@ -62,19 +62,26 @@ python3 scripts/helper.py check-local --backend lmstudio
 
 ### Hands-Free Continuous Split-Model Loop (`--mode loop`)
 
-Run indefinitely (or up to a cloud dollar/unit cap) straight from your terminal with zero supervisor tokens — automatically curating with **Gemini 4 Hydrogen (`medium`)**, reviewing every 3rd paper locally at **$0** via **headless LM Studio `llama-server` (`Qwen4 35B-A3B xhigh`)**, mixing in 0-token Python data reruns (capped at 5/24h), spacing PRs by >= 65s, and stopping cleanly on `touch state/stop_requested`, budget limit, 3 consecutive failures, or real upstream playbook changes:
+Run indefinitely (or up to a cloud dollar/unit cap) straight from your terminal with zero supervisor tokens — automatically curating with **Gemini 4 Hydrogen (`medium`)** (via **Gemini Web `gemini_handoff`** at `$0` API spend or `agy`), reviewing every 3rd paper locally at **$0** via **headless LM Studio `llama-server` (`Qwen4 35B-A3B xhigh`)**, mixing in 0-token Python data reruns (capped at 5/24h), renewing active desk leases in the background, spacing PRs by >= 65s, and stopping cleanly on `touch state/stop_requested`, `SIGTERM`, budget limit, human/quota gates, 3 consecutive failures, or real upstream playbook changes:
 
 ```bash
+# Verify Gemini Web handoff (isolated Chrome CDP) and local LM Studio server
+python3 scripts/helper.py check-handoff --launch
+python3 scripts/helper.py check-local --backend lmstudio
+
 # Rehearse safely offline first (zero GitHub writes)
 python3 scripts/run_a4b.py --mode loop --dry-run --max-units 2
 
-# Run live continuously with a $5 cloud cap (Hydrogen Medium curate + local Qwen4 xhigh review + 0-token rerun)
-python3 scripts/run_a4b.py --mode loop --max-cost-usd 5.0 --keep-server
+# Run live continuously at $0 API cost (Gemini Web Hydrogen Medium curate + local Qwen4 xhigh review + 0-token rerun)
+python3 scripts/run_a4b.py --mode loop --curate-backend gemini_handoff --curate-model Hydrogen --curate-effort medium --max-cost-usd 0 --keep-server
+
+# Or run live with Antigravity CLI curation and a $5 cloud cap
+python3 scripts/run_a4b.py --mode loop --curate-backend agy --max-cost-usd 5.0 --keep-server
 
 # Run an unlimited $0 local-only claim review loop (Qwen4 xhigh via headless LM Studio)
 python3 scripts/run_a4b.py --mode loop --only review --max-cost-usd 0 --keep-server
 
-# Stop gracefully after the current paper/review finishes (in another terminal)
+# Stop gracefully after the current paper/review finishes (in another terminal; auto-clears stop file on exit)
 touch state/stop_requested
 
 # Check live progress & cumulative spend anytime

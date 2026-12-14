@@ -14,6 +14,7 @@ sys.path.insert(0, str(SCRIPTS))
 
 import a4b_env  # noqa: E402
 import a4b_loop  # noqa: E402
+import gemini_handoff_cli  # noqa: E402
 import run_a4b  # noqa: E402
 
 
@@ -250,7 +251,7 @@ class TestLoopAndPin(unittest.TestCase):
                 mock_srv.return_value.__enter__.return_value = None
                 mock_srv.return_value.__exit__.return_value = None
                 res = a4b_loop.run_loop(
-                    cfg=cfg, only_kind="curate", dry_run=False,
+                    cfg=cfg, curate_backend="agy", only_kind="curate", dry_run=False,
                     stop_file=sf, status_file=st, log=lambda _m: None,
                 )
             self.assertIn("upstream_changed", res["stop_reason"])
@@ -318,7 +319,7 @@ class TestLoopAndPin(unittest.TestCase):
                  mock.patch.object(run_a4b, "run_curate_one", side_effect=raise_sigterm), \
                  mock.patch.object(run_a4b, "LocalServerSession", FakeSrvSession):
                 res = a4b_loop.run_loop(
-                    cfg=cfg, only_kind="curate", dry_run=False, keep_server=True,
+                    cfg=cfg, curate_backend="agy", only_kind="curate", dry_run=False, keep_server=True,
                     stop_file=sf, status_file=st, log=lambda _m: None,
                 )
             self.assertEqual(res["state"], "stopped")
@@ -355,6 +356,42 @@ class TestLoopAndPin(unittest.TestCase):
             got = a4b_loop.lease_from_desk("curate", Path("."), {"github_login": "tester"}, seen_pmcids=set(), log=lambda _m: None)
         self.assertIsNone(got)
         self.assertEqual(released, [("deadbeef1234", "declined")])
+
+    def test_handoff_preflight_human_gate_and_quota_halt_immediately(self):
+        cfg = {
+            **a4b_env.load_config(),
+            "owner_approved": True,
+            "github_login": "tester",
+            "github_user_id": 12345,
+        }
+        pin_ok = {"ok": True, "registry_index_ready": True, "status": "OK", "diffs": []}
+
+        # 1. Live preflight refuses immediately when Gemini Web is not signed in
+        with mock.patch.object(a4b_loop, "check_git_remotes"), \
+             mock.patch.object(a4b_env, "check_upstream_pin", return_value=pin_ok), \
+             mock.patch.object(gemini_handoff_cli, "run_doctor", return_value={"ok": False, "message": "Not signed in"}):
+            with self.assertRaises(RuntimeError) as ctx:
+                a4b_loop.run_loop(cfg=cfg, curate_backend="gemini_handoff", only_kind="curate", dry_run=False, log=lambda _m: None)
+            self.assertIn("Not signed in", str(ctx.exception))
+
+        # 2. Mid-run HUMAN_GATE halts immediately on failure #1 (does not retry 3 times!)
+        with tempfile.TemporaryDirectory() as td:
+            sf = Path(td) / "stop"
+            st = Path(td) / "status.json"
+            calls = []
+            def fake_gate(pmcid, **_kw):
+                calls.append(pmcid)
+                return {"status": "reader_human_gate", "check_rc": 1, "last_feedback": "CAPTCHA required", "metrics": {"est_api_usd": 0.0}}
+            with mock.patch.object(run_a4b, "run_curate_one", side_effect=fake_gate), \
+                 mock.patch.object(run_a4b, "LocalServerSession") as mock_srv:
+                mock_srv.return_value.__enter__.return_value = None
+                mock_srv.return_value.__exit__.return_value = None
+                res = a4b_loop.run_loop(
+                    cfg=cfg, curate_backend="gemini_handoff", only_kind="curate", max_consecutive_failures=3,
+                    dry_run=True, stop_file=sf, status_file=st, log=lambda _m: None,
+                )
+            self.assertEqual(res["stop_reason"], "gemini_handoff_human_gate")
+            self.assertEqual(len(calls), 1)
 
 
 if __name__ == "__main__":
