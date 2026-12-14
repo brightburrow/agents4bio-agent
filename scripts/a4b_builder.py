@@ -1142,11 +1142,18 @@ def compile_curate_draft(
         "experiments": exps_out,
     }
 
-    # 4. Claims
+    # 4. Claims — track exact compiled claim_id / position -> 0-based draft index and record dropped claims
     claims_out: list[dict[str, Any]] = []
-    for raw_c in (draft.get("claims") or []):
+    claim_index_map: dict[str, int] = {}
+    compiled_pos_to_draft_idx: dict[int, int] = {}
+    dropped_claims: list[dict[str, Any]] = []
+    for draft_idx, raw_c in enumerate(draft.get("claims") or []):
         if not isinstance(raw_c, dict):
+            msg = f"draft_index={draft_idx}: skipped non-object claim entry"
+            warnings.append(msg)
+            dropped_claims.append({"draft_index": draft_idx, "reason": "non-object claim entry"})
             continue
+        warn_before = len(warnings)
         compiled = _compile_one_claim(
             raw_c,
             pmcid=pmcid,
@@ -1161,7 +1168,19 @@ def compile_curate_draft(
             warnings=warnings,
         )
         if compiled is not None:
+            compiled_pos_to_draft_idx[len(claims_out)] = draft_idx
+            claim_index_map[compiled["claim_id"]] = draft_idx
             claims_out.append(compiled)
+        else:
+            reason = warnings[-1] if len(warnings) > warn_before else "dropped by compiler"
+            # Strip provisional claim_id prefix since that ID was reused by the next kept claim
+            reason_clean = re.sub(rf"^{re.escape(pmcid)}\.c\d+:\s*", "", reason)
+            dropped_claims.append({
+                "draft_index": draft_idx,
+                "predicate": str(raw_c.get("predicate") or ""),
+                "figure_or_table": str(raw_c.get("figure_or_table") or (raw_c.get("locator") or {}).get("figure_or_table") or ""),
+                "reason": reason_clean,
+            })
 
     claims_doc: dict[str, Any] = {
         "schema_version": "0.4",
@@ -1173,6 +1192,9 @@ def compile_curate_draft(
         "paper": paper_doc,
         "experiments": experiments_doc,
         "claims": claims_doc,
+        "claim_index_map": claim_index_map,
+        "compiled_pos_to_draft_idx": compiled_pos_to_draft_idx,
+        "dropped_claims": dropped_claims,
         "warnings": warnings,
         "skipped_figures": draft.get("skipped_figures") or [],
         "run_log": draft.get("run_log") or [],
@@ -1725,6 +1747,42 @@ def run_check_paper(
     return proc.returncode, payload
 
 
+def _annotate_claim_refs(
+    msg: str,
+    claim_index_map: dict[str, int],
+    pos_to_draft: dict[int, int],
+    claims_list: list[dict[str, Any]],
+) -> str:
+    """Attach exact `[claim_id=..., draft_index=...]` annotations to check-paper claim references."""
+    if not msg or (not claim_index_map and not pos_to_draft):
+        return msg
+    notes: list[str] = []
+    seen_tags: set[str] = set()
+
+    for m in re.finditer(r"\$\.claims\[(\d+)\]", msg):
+        pos = int(m.group(1))
+        if pos in pos_to_draft:
+            d_idx = pos_to_draft[pos]
+            cid = claims_list[pos].get("claim_id", "") if 0 <= pos < len(claims_list) else ""
+            tag = f"$.claims[{pos}] -> claim_id={cid}, draft_index={d_idx}"
+            if tag not in seen_tags:
+                seen_tags.add(tag)
+                notes.append(tag)
+
+    for m in re.finditer(r"\b(PMC\d+\.c\d+)\b", msg):
+        cid = m.group(1)
+        if cid in claim_index_map:
+            d_idx = claim_index_map[cid]
+            tag = f"{cid} -> draft_index={d_idx}"
+            if tag not in seen_tags:
+                seen_tags.add(tag)
+                notes.append(tag)
+
+    if not notes:
+        return msg
+    return f"{msg}  [{'; '.join(notes)}]"
+
+
 def format_repair_feedback(
     check_rc: int,
     check_payload: dict[str, Any],
@@ -1733,14 +1791,22 @@ def format_repair_feedback(
     paper_map: dict[str, Any] | None = None,
 ) -> str | None:
     """Return a concise repair prompt string ONLY if check-paper failed OR empirical main figures were missed."""
+    claim_index_map: dict[str, int] = dict(compiled.get("claim_index_map") or {})
+    pos_to_draft: dict[int, int] = {
+        int(k): int(v) for k, v in (compiled.get("compiled_pos_to_draft_idx") or {}).items()
+    }
+    claims_list: list[dict[str, Any]] = list((compiled.get("claims") or {}).get("claims") or [])
+    dropped_claims: list[dict[str, Any]] = list(compiled.get("dropped_claims") or [])
+
     issues: list[str] = []
     if check_rc != 0:
         errs = check_payload.get("errors") or []
         for e in errs[:25]:
             if isinstance(e, dict):
-                issues.append(f"ERROR [{e.get('kind', 'CHECK')}]: {e.get('message', '')}")
+                raw_msg = f"ERROR [{e.get('kind', 'CHECK')}]: {e.get('message', '')}"
             else:
-                issues.append(f"ERROR: {e}")
+                raw_msg = f"ERROR: {e}"
+            issues.append(_annotate_claim_refs(raw_msg, claim_index_map, pos_to_draft, claims_list))
         if not issues:
             issues.append(f"check-paper exited {check_rc}: {check_payload.get('result')}")
 
@@ -1762,6 +1828,20 @@ def format_repair_feedback(
     # Never trigger an expensive full LLM turn for minor advisory marks when check_rc == 0.
     if not issues:
         return None
+
+    # Surface dropped draft claims & shifted index map so repair patches always target the exact right claim.
+    if dropped_claims:
+        issues.append(
+            f"DROPPED_DRAFT_CLAIMS ({len(dropped_claims)} claim(s) were omitted before numbering, so compiled claim IDs shifted):"
+        )
+        for dc in dropped_claims[:15]:
+            meta_bits = [b for b in (dc.get("figure_or_table"), dc.get("predicate")) if b]
+            meta_s = f" ({', '.join(meta_bits)})" if meta_bits else ""
+            issues.append(f"  - draft_index={dc['draft_index']}{meta_s}: {dc.get('reason', 'dropped')}")
+        if claim_index_map:
+            mapping_pairs = [f"{cid}=draft[{didx}]" for cid, didx in list(claim_index_map.items())[:40]]
+            issues.append("COMPILED_TO_DRAFT_MAP: " + ", ".join(mapping_pairs))
+
     return "\n".join(issues)
 
 

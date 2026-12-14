@@ -1,9 +1,11 @@
 #!/usr/bin/env python3
 """Offline unit tests for autonomous split-model loop runner and content-SHA upstream pin."""
 
+import json
 from pathlib import Path
 import sys
 import tempfile
+import time
 import unittest
 from unittest import mock
 
@@ -201,6 +203,158 @@ class TestLoopAndPin(unittest.TestCase):
         self.assertTrue(a4b_loop._is_pr_claiming({"state": "OPEN", "isDraft": True, "updatedAt": "2026-12-13T00:30:00Z"}, now_utc=now))
         # Expired draft PR (>6h) does NOT claim paper (matches a4b stale_draft_hours=6)
         self.assertFalse(a4b_loop._is_pr_claiming({"state": "OPEN", "isDraft": True, "updatedAt": "2026-12-10T15:32:11Z"}, now_utc=now))
+
+    def test_lease_heartbeat_beats_periodically_and_stops_cleanly(self):
+        beats: list[str] = []
+        with a4b_loop.LeaseHeartbeat(
+            "abcdef123456", Path("."), {}, interval_s=0.03, beat_fn=beats.append, log=lambda _m: None
+        ) as hb:
+            time.sleep(0.11)
+        self.assertGreaterEqual(len(beats), 2)
+        self.assertEqual(hb.beats_sent, len(beats))
+        self.assertIsNone(hb._thread)
+
+    def test_stop_file_consumed_on_graceful_stop(self):
+        cfg = a4b_env.load_config()
+        with tempfile.TemporaryDirectory() as td:
+            sf = Path(td) / "stop_requested"
+            st = Path(td) / "status.json"
+            sf.write_text("stop\n", encoding="utf-8")
+            with mock.patch.object(run_a4b, "LocalServerSession") as mock_srv:
+                mock_srv.return_value.__enter__.return_value = None
+                mock_srv.return_value.__exit__.return_value = None
+                res = a4b_loop.run_loop(
+                    cfg=cfg, only_kind="curate", dry_run=True,
+                    stop_file=sf, status_file=st, log=lambda _m: None,
+                )
+            self.assertEqual(res["stop_reason"], "stop_requested")
+            self.assertFalse(sf.exists(), "stop_file must be cleared after graceful stop")
+
+    def test_upstream_pin_checked_before_every_live_task(self):
+        cfg = {
+            **a4b_env.load_config(),
+            "owner_approved": True,
+            "github_login": "tester",
+            "github_user_id": 12345,
+        }
+        pin_ok = {"ok": True, "registry_index_ready": True, "status": "OK", "diffs": []}
+        pin_bad = {"ok": False, "registry_index_ready": True, "status": "UPSTREAM_CHANGED", "diffs": ["curate.md changed"]}
+        with tempfile.TemporaryDirectory() as td:
+            sf = Path(td) / "stop"
+            st = Path(td) / "status.json"
+            with mock.patch.object(a4b_loop, "check_git_remotes"), \
+                 mock.patch.object(a4b_env, "check_upstream_pin", side_effect=[pin_ok, pin_bad]), \
+                 mock.patch.object(a4b_loop, "sync_upstream_main", return_value=True), \
+                 mock.patch.object(a4b_loop, "lease_from_desk", side_effect=AssertionError("must halt before leasing")), \
+                 mock.patch.object(run_a4b, "LocalServerSession") as mock_srv:
+                mock_srv.return_value.__enter__.return_value = None
+                mock_srv.return_value.__exit__.return_value = None
+                res = a4b_loop.run_loop(
+                    cfg=cfg, only_kind="curate", dry_run=False,
+                    stop_file=sf, status_file=st, log=lambda _m: None,
+                )
+            self.assertIn("upstream_changed", res["stop_reason"])
+            self.assertEqual(res["completed"], 0)
+
+    def test_gh_errors_fail_closed_without_poisoning_seen(self):
+        with mock.patch.object(a4b_loop, "_run", return_value=(1, "", "API rate limit exceeded")):
+            self.assertTrue(a4b_loop._is_paper_claimed_or_merged("PMC1234567"))
+            self.assertTrue(a4b_loop._has_open_pr_for("PMC1234567", "review"))
+            with self.assertRaises(a4b_loop._GhQueryError):
+                a4b_loop._is_paper_claimed_or_merged("PMC1234567", raise_on_error=True)
+
+            # Local fallback scan must abort cleanly without adding unchecked papers into seen_pmcids
+            with tempfile.TemporaryDirectory() as td:
+                repo = Path(td)
+                p1 = repo / "papers" / "PMC9000" / "PMC9000001"
+                p1.mkdir(parents=True)
+                (p1 / "paper.yaml").write_text(
+                    "access_status: open_access_reuse\nprovenance:\n  contributor: otheruser\n", encoding="utf-8"
+                )
+                seen: set[str] = set()
+                cand = a4b_loop.pick_local_eligible_target(
+                    "review", repo, "tester", seen, check_open_prs=True, log=lambda _m: None
+                )
+                self.assertIsNone(cand)
+                self.assertNotIn("PMC9000001", seen)
+
+    def test_sigterm_cleans_up_lease_branch_server_and_status(self):
+        cfg = {
+            **a4b_env.load_config(),
+            "owner_approved": True,
+            "github_login": "tester",
+            "github_user_id": 12345,
+        }
+        pin_ok = {"ok": True, "registry_index_ready": True, "status": "OK", "diffs": []}
+        released: list[tuple[str, str]] = []
+        cleaned: list[str] = []
+        exit_exc_types: list[object] = []
+
+        class FakeSrvSession:
+            def __init__(self, *_a, **_kw):
+                pass
+            def __enter__(self):
+                return self
+            def __exit__(self, exc_type, exc_val, exc_tb):
+                exit_exc_types.append(exc_type)
+                return False
+
+        def raise_sigterm(*_a, **_kw):
+            raise a4b_loop._LoopTerminated("sigterm")
+
+        with tempfile.TemporaryDirectory() as td:
+            sf = Path(td) / "stop"
+            st = Path(td) / "status.json"
+            with mock.patch.object(a4b_loop, "check_git_remotes"), \
+                 mock.patch.object(a4b_env, "check_upstream_pin", return_value=pin_ok), \
+                 mock.patch.object(a4b_loop, "sync_upstream_main", return_value=True), \
+                 mock.patch.object(a4b_loop, "_run", return_value=(0, "", "")), \
+                 mock.patch.object(a4b_loop, "lease_from_desk", return_value={
+                     "pmcid": "PMC9000123", "title": "T", "lease_id": "deadbeef1234",
+                     "beat_every": 600, "kind": "curate", "playbook_formatted": "curate @ sha",
+                 }), \
+                 mock.patch.object(a4b_loop, "release_lease", side_effect=lambda lid, reason, *_a: released.append((lid, reason))), \
+                 mock.patch.object(a4b_loop, "cleanup_branch", side_effect=lambda _r, br: cleaned.append(br)), \
+                 mock.patch.object(run_a4b, "run_curate_one", side_effect=raise_sigterm), \
+                 mock.patch.object(run_a4b, "LocalServerSession", FakeSrvSession):
+                res = a4b_loop.run_loop(
+                    cfg=cfg, only_kind="curate", dry_run=False, keep_server=True,
+                    stop_file=sf, status_file=st, log=lambda _m: None,
+                )
+            self.assertEqual(res["state"], "stopped")
+            self.assertEqual(res["stop_reason"], "sigterm")
+            saved = json.loads(st.read_text(encoding="utf-8"))
+            self.assertEqual(saved["state"], "stopped")
+            self.assertEqual(saved["stop_reason"], "sigterm")
+            self.assertEqual(released, [("deadbeef1234", "blocked")])
+            self.assertEqual(cleaned, ["curate-PMC9000123"])
+            # LocalServerSession received _LoopTerminated (which has _force_stop_server=True)
+            self.assertEqual(exit_exc_types, [a4b_loop._LoopTerminated])
+            self.assertTrue(getattr(exit_exc_types[0], "_force_stop_server", False))
+
+    def test_check_git_remotes_requires_fork_origin_and_upstream(self):
+        # Missing upstream -> error
+        with mock.patch.object(a4b_loop, "_run", side_effect=[(2, "", "No such remote"), (0, "https://github.com/me/Agents4Bio.git", "")]):
+            with self.assertRaises(RuntimeError) as ctx:
+                a4b_loop.check_git_remotes(Path("."))
+            self.assertIn("upstream", str(ctx.exception))
+        # Origin pointing to Harlan144 -> error
+        with mock.patch.object(a4b_loop, "_run", side_effect=[(0, "https://github.com/Harlan144/Agents4Bio.git", ""), (0, "https://github.com/Harlan144/Agents4Bio.git", "")]):
+            with self.assertRaises(RuntimeError) as ctx:
+                a4b_loop.check_git_remotes(Path("."))
+            self.assertIn("fork", str(ctx.exception))
+        # Valid fork origin + Harlan144 upstream -> OK
+        with mock.patch.object(a4b_loop, "_run", side_effect=[(0, "https://github.com/Harlan144/Agents4Bio.git", ""), (0, "https://github.com/me/Agents4Bio.git", "")]):
+            a4b_loop.check_git_remotes(Path("."))
+
+    def test_desk_rejects_malformed_pmcid_and_releases_lease(self):
+        released: list[tuple[str, str]] = []
+        bad_json = '{"paper": "../escape", "lease_id": "deadbeef1234", "beat_every": 600}'
+        with mock.patch.object(a4b_loop, "_run", return_value=(0, bad_json, "")), \
+             mock.patch.object(a4b_loop, "release_lease", side_effect=lambda lid, reason, *_a: released.append((lid, reason))):
+            got = a4b_loop.lease_from_desk("curate", Path("."), {"github_login": "tester"}, seen_pmcids=set(), log=lambda _m: None)
+        self.assertIsNone(got)
+        self.assertEqual(released, [("deadbeef1234", "declined")])
 
 
 if __name__ == "__main__":

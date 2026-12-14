@@ -3,14 +3,18 @@
 
 from pathlib import Path
 import sys
+import tempfile
 import unittest
+from unittest import mock
 
 SCRIPTS = Path(__file__).resolve().parent.parent / "scripts"
 sys.path.insert(0, str(SCRIPTS))
 
+import a4b_env  # noqa: E402
 import agy_cli  # noqa: E402
 import benchmark  # noqa: E402
 import claude_cli  # noqa: E402
+import helper  # noqa: E402
 import local_llm  # noqa: E402
 import run_a4b  # noqa: E402
 
@@ -76,6 +80,86 @@ class TestRunnersAndBenchmark(unittest.TestCase):
         self.assertEqual(patched["claims"][1]["predicate"], "no_effect_on")
         self.assertEqual(patched["claims"][2]["predicate"], "binds")
         self.assertEqual(len(patched["skipped_figures"]), 1)
+
+    def test_apply_curate_patch_resolves_compiled_claim_ids_after_drop(self):
+        # Draft index 0 was dropped during compile, so c01 -> draft[1] and c02 -> draft[2]
+        base = {
+            "contexts": [{"context_id": "ctx1"}],
+            "experiments": [{"experiment_id": "e01"}],
+            "claims": [
+                {"predicate": "dropped_claim"},
+                {"predicate": "keep_or_drop_c01"},
+                {"predicate": "fix_c02"},
+            ],
+        }
+        cmap = {"PMC9999000.c01": 1, "PMC9999000.c02": 2}
+        patched = run_a4b.apply_curate_patch(
+            base,
+            {
+                "replace_claims": {"PMC9999000.c02": {"predicate": "fixed_c02"}},
+                "drop_claim_indices": ["c01"],
+            },
+            claim_index_map=cmap,
+        )
+        # draft[1] dropped, draft[2] updated, draft[0] untouched
+        self.assertEqual([c["predicate"] for c in patched["claims"]], ["dropped_claim", "fixed_c02"])
+
+    def test_pre_curate_word_count_skips_before_llm(self):
+        fake_staged = {
+            "pmcid": "PMC9999111",
+            "stage_dir": "/tmp/fake",
+            "text_path": "/tmp/fake/PMC9999111.txt",
+            "digest_text": "short abstract",
+            "paper_text": "short abstract",
+            "meta": {"title": "Short", "access_status": "open_access_reuse"},
+            "paper_map": {},
+            "sentences": [],
+            "word_count": 180,
+        }
+        with tempfile.TemporaryDirectory() as td, \
+             mock.patch.object(helper, "stage_paper_external", return_value=fake_staged), \
+             mock.patch.object(run_a4b, "BareReader", side_effect=AssertionError("LLM should not be called")):
+            res = run_a4b.run_curate_one(
+                "PMC9999111",
+                out_dir=Path(td) / "PMC9999111",
+                min_words=500,
+                cfg={"github_login": "tester"},
+                run_log_path=Path(td) / "run_log.jsonl",
+            )
+        self.assertEqual(res["status"], "skipped_abstract_only")
+        self.assertEqual(res["attempts"], 0)
+        self.assertEqual(res["completeness"]["word_count"], 180)
+        self.assertEqual(res["metrics"]["est_api_usd"], 0.0)
+
+    def test_live_review_refuses_missing_reviewer_id_and_invalid_pmcid(self):
+        with tempfile.TemporaryDirectory() as td:
+            with self.assertRaises(ValueError):
+                run_a4b.run_review_one(
+                    "PMC9999111",
+                    paper_dir=Path(td),
+                    out_file=Path(td) / "out.yaml",
+                    reviewer="your-github-login",
+                    reviewer_id=0,
+                    require_real_reviewer_id=True,
+                    cfg={"github_login": "your-github-login", "github_user_id": 0},
+                )
+            with self.assertRaises(ValueError):
+                run_a4b.run_review_one(
+                    "PMC9999111",
+                    paper_dir=Path(td),
+                    out_file=Path(td) / "out.yaml",
+                    reviewer="realuser",
+                    reviewer_id=0,
+                    require_real_reviewer_id=True,
+                    cfg={"github_login": "realuser", "github_user_id": 0},
+                )
+        with self.assertRaises(ValueError):
+            a4b_env.validate_pmcid("../etc/passwd")
+        with self.assertRaises(ValueError):
+            a4b_env.validate_pmcid("PMC123/bad")
+        self.assertEqual(a4b_env.validate_pmcid("PMC13858687"), "PMC13858687")
+        rc = run_a4b.main(["--mode", "curate", "--pmcid", "../escape", "--dry-run"])
+        self.assertEqual(rc, 2)
 
 
 if __name__ == "__main__":

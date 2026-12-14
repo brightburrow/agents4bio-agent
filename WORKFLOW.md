@@ -15,7 +15,7 @@ A token-efficient, model-switch-safe workspace and A/B benchmark toolkit for con
 - `scripts/run_a4b_workflow.py` — Antigravity App `run_workflow` script (fresh agent per paper/review using `helper.py` + compact rubrics).
 - `scripts/benchmark.py` — Cost-Weighted Token Units (`WTU = uncached_in + 0.05*cache_read + 5.0*output`) and API-equivalent USD reporter.
 - `scripts/a4b_kit.py`, `scripts/a4b_hard_eval.py`, `scripts/a4b_model_compare.py` — offline A/B benchmark suites (`run_a4b.py` vs. raw `join.txt` and 3-model local-vs-cloud comparison with blinded Neon `xhigh` audit).
-- `tests/` — offline unit test suite (24 tests; no network, no LLM calls).
+- `tests/` — local unit test suite (38 tests; no network, no LLM calls; uses the local `vendor/Agents4Bio` SDK and cached registry index from setup).
 - `docs/RESULTS.md` — full measured A/B and 3-model benchmark analysis.
 - `results/` — raw sanitized benchmark JSON/JSONL logs, blinded Gemini 4 Neon (`xhigh`) audit, and generated Format 0.4 YAML outputs (indexed in `results/README.md`).
 
@@ -25,7 +25,7 @@ A token-efficient, model-switch-safe workspace and A/B benchmark toolkit for con
 cp state/config.example.json state/config.json             # edit github_login, github_user_id, owner_approved
 python3 scripts/helper.py check-a4b                        # verify a4b SDK, registry index, and upstream pin
 python3 scripts/helper.py check-local --backend lmstudio   # verify headless LM Studio llama-server & GGUF
-.venv/bin/python -m unittest discover -s tests -v          # 16 offline unit tests
+.venv/bin/python -m unittest discover -s tests -v          # 38 local unit tests (no network, no LLM calls)
 python3 scripts/a4b_kit.py run --backend agy               # offline A/B test vs raw join.txt
 python3 scripts/a4b_model_compare.py --phase all           # 3-model local vs cloud + Neon XHigh audit
 ```

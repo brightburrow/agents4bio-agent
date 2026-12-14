@@ -393,6 +393,70 @@ class TestBuilder(unittest.TestCase):
         )
         self.assertEqual(len(compiled["claims"]["claims"]), 1)
         self.assertEqual(compiled["claims"]["claims"][0]["locator"]["section"], "Discussion")
+        # Draft index 0 was dropped, so compiled c01 must map to draft_index=1 and dropped_claims must report draft_index=0
+        self.assertEqual(compiled["claim_index_map"], {"PMC0000099.c01": 1})
+        self.assertEqual(compiled["compiled_pos_to_draft_idx"], {0: 1})
+        self.assertEqual(len(compiled["dropped_claims"]), 1)
+        self.assertEqual(compiled["dropped_claims"][0]["draft_index"], 0)
+
+    def test_dropped_claims_annotate_repair_feedback_with_draft_indices(self):
+        sid_oq = self._find_sid("remains unknown")
+        draft = {
+            "paper_kind": "research",
+            "contexts": [{
+                "context_id": "ctx1", "taxon": "Mus musculus", "anatomy": [], "cell_type": [],
+                "model_system": "animal_cell_line", "sex": "not_reported", "age_or_stage": "not_reported",
+            }],
+            "experiments": [{
+                "experiment_id": "e01", "locator": "Figure 1", "assay": "Western blot",
+                "design": "controlled_laboratory_experiment", "context_id": "ctx1",
+                "reported_n": 3, "reported_unit": "independent_culture",
+                "data_availability": {"kind": "not_deposited", "accession_or_file": None},
+            }],
+            "claims": [
+                # draft[0] dropped: invalid sentence_id
+                {
+                    "subject": {"kind": "chemical", "label": "rutin"}, "predicate": "increases",
+                    "object": {"kind": "gene", "label": "Trp53"}, "direction": "increase",
+                    "context_id": "ctx1", "backed_by": ["e01"], "claim_type": "qualitative_result",
+                    "rests_on": "text", "section": "Results", "figure_or_table": "Figure 1A", "sentence_ids": [99999],
+                },
+                # draft[1] kept -> PMC0000088.c01 (compiled pos 0)
+                {
+                    "subject": {"kind": "chemical", "label": "rutin"}, "predicate": "increases",
+                    "object": {"kind": "gene", "label": "Trp53"}, "direction": "not_stated",
+                    "context_id": "ctx1", "backed_by": ["e01"], "claim_type": "open_question",
+                    "asserted_strength": "causal", "author_certainty": "speculated",
+                    "rests_on": "text", "section": "Discussion", "sentence_ids": [sid_oq],
+                },
+                # draft[2] kept -> PMC0000088.c02 (compiled pos 1)
+                {
+                    "subject": {"kind": "chemical", "label": "rutin"}, "predicate": "decreases",
+                    "object": {"kind": "gene", "label": "Trp53"}, "direction": "not_stated",
+                    "context_id": "ctx1", "backed_by": ["e01"], "claim_type": "open_question",
+                    "asserted_strength": "causal", "author_certainty": "speculated",
+                    "rests_on": "text", "section": "Discussion", "sentence_ids": [sid_oq],
+                },
+            ],
+        }
+        compiled = a4b_builder.compile_curate_draft(
+            "PMC0000088", draft,
+            paper_meta={"title": "Rutin", "year": 2026, "access_status": "open_access_reuse", "license": "CC-BY-4.0"},
+            sentences=self.sentences, paper_text=FIXTURE_TEXT, resolver=self.resolver,
+            registry_version=self.reg_ver, contributor="testuser", agent_name="agy", model_name="test",
+        )
+        self.assertEqual(compiled["claim_index_map"], {"PMC0000088.c01": 1, "PMC0000088.c02": 2})
+        self.assertEqual(compiled["compiled_pos_to_draft_idx"], {0: 1, 1: 2})
+        fb = a4b_builder.format_repair_feedback(
+            1,
+            {"errors": [{"kind": "FORMAT", "message": "claims.yaml: $.claims[1] (PMC0000088.c02): bad field"}]},
+            compiled,
+        )
+        self.assertIsNotNone(fb)
+        self.assertIn("draft_index=2", fb)
+        self.assertIn("DROPPED_DRAFT_CLAIMS", fb)
+        self.assertIn("draft_index=0", fb)
+        self.assertIn("COMPILED_TO_DRAFT_MAP", fb)
 
 
 if __name__ == "__main__":

@@ -193,8 +193,9 @@ class LocalServerSession:
             raise
         return self
 
-    def __exit__(self, *_exc: Any) -> None:
-        if self.srv is not None and not self.keep_server:
+    def __exit__(self, exc_type: Any = None, _exc_val: Any = None, _exc_tb: Any = None) -> None:
+        force_stop = bool(exc_type is not None and getattr(exc_type, "_force_stop_server", False))
+        if self.srv is not None and (not self.keep_server or force_stop):
             self.log(f"Stopping headless {self.backend} server started by this run...")
             self.srv.stop()
             self.srv = None
@@ -247,13 +248,46 @@ def _upsert_by_id(existing: list[Any], incoming: list[Any], id_key: str) -> list
     return out
 
 
-def apply_curate_patch(base_draft: dict[str, Any], patch: dict[str, Any]) -> dict[str, Any]:
+def _resolve_claim_target(
+    key: Any,
+    claim_index_map: dict[str, int] | None,
+    claims_len: int,
+) -> int | None:
+    """Map either a compiled claim_id (`PMC123.c07` / `c07`) or a 0-based draft index to `draft["claims"]` index."""
+    if isinstance(key, int) and not isinstance(key, bool):
+        return key if 0 <= key < claims_len else None
+    s = str(key or "").strip()
+    if not s:
+        return None
+    if claim_index_map:
+        if s in claim_index_map:
+            idx = int(claim_index_map[s])
+            return idx if 0 <= idx < claims_len else None
+        # Allow short compiled suffix like "c07" or "c7"
+        if s.lower().startswith("c") and s[1:].isdigit():
+            suffix = f".c{int(s[1:]):02d}"
+            for cid, d_idx in claim_index_map.items():
+                if cid.endswith(suffix):
+                    idx = int(d_idx)
+                    return idx if 0 <= idx < claims_len else None
+    if s.isdigit():
+        idx = int(s)
+        return idx if 0 <= idx < claims_len else None
+    return None
+
+
+def apply_curate_patch(
+    base_draft: dict[str, Any],
+    patch: dict[str, Any],
+    *,
+    claim_index_map: dict[str, int] | None = None,
+) -> dict[str, Any]:
     """Apply a surgical JSON patch onto an existing curate draft so repair turns never re-emit all claims.
 
     If `patch` looks like a full draft (has `claims` + `experiments` + `contexts`), accept it directly.
     Otherwise merge/upsert `add_models`, `add_contexts`, `add_experiments`, `replace_experiments`,
-    `add_claims`, `replace_claims` (dict of 0-based index strings -> replacement claim),
-    `drop_claim_indices`, and `add_skipped_figures`.
+    `add_claims`, `replace_claims` (dict of compiled `claim_id` OR 0-based draft index -> replacement claim),
+    `drop_claim_indices` / `drop_claim_ids`, and `add_skipped_figures`.
     """
     if isinstance(patch.get("claims"), list) and isinstance(patch.get("experiments"), list):
         return patch
@@ -280,15 +314,19 @@ def apply_curate_patch(base_draft: dict[str, Any], patch: dict[str, Any]) -> dic
     rep = patch.get("replace_claims")
     if isinstance(rep, dict):
         for k, val in rep.items():
-            try:
-                idx = int(k)
-            except ValueError:
-                continue
-            if 0 <= idx < len(claims) and isinstance(val, dict):
+            idx = _resolve_claim_target(k, claim_index_map, len(claims))
+            if idx is not None and isinstance(val, dict):
                 claims[idx] = val
-    drops = patch.get("drop_claim_indices")
-    if isinstance(drops, list) and drops:
-        drop_set = {int(i) for i in drops if isinstance(i, int) or (isinstance(i, str) and i.isdigit())}
+    raw_drops: list[Any] = []
+    for dk in ("drop_claim_indices", "drop_claim_ids"):
+        dv = patch.get(dk)
+        if isinstance(dv, list):
+            raw_drops.extend(dv)
+    if raw_drops:
+        drop_set = {
+            idx for item in raw_drops
+            if (idx := _resolve_claim_target(item, claim_index_map, len(claims))) is not None
+        }
         claims = [c for idx, c in enumerate(claims) if idx not in drop_set]
     add_c = patch.get("add_claims")
     if isinstance(add_c, list) and add_c:
@@ -306,6 +344,7 @@ def run_curate_one(
     effort: str = "",
     timeout_s: float = 360.0,
     max_repairs: int = 2,
+    min_words: int = 0,
     offline_text: bool = True,
     cache_dir: Path | None = None,
     cfg: dict[str, Any] | None = None,
@@ -313,6 +352,7 @@ def run_curate_one(
     run_log_path: Path | None = None,
 ) -> dict[str, Any]:
     """End-to-end headless curation for one PMCID -> validated Format 0.4 folder."""
+    pmcid = a4b_env.validate_pmcid(pmcid)
     cfg = cfg if cfg is not None else a4b_env.load_config()
     repo = a4b_env.resolve_repo_dir(cfg)
     bm, eff, rep_model = resolve_route(backend, "curate", model, effort, cfg)
@@ -322,6 +362,39 @@ def run_curate_one(
 
     t0 = time.time()
     staged = helper.stage_paper_external(pmcid, cache_dir=cache_dir, cfg=cfg)
+    staged_words = int(staged.get("word_count") or 0)
+    if min_words > 0 and 0 < staged_words < min_words:
+        wall_s = round(time.time() - t0, 2)
+        metrics = benchmark.usage_metrics({}, rep_model)
+        result = {
+            "mode": "curate",
+            "pmcid": pmcid,
+            "status": "skipped_abstract_only",
+            "check_rc": 0,
+            "attempts": 0,
+            "repair_rounds": 0,
+            "claims_count": 0,
+            "experiments_count": 0,
+            "resolver_stats": {},
+            "completeness": {"word_count": staged_words},
+            "marks_count": 0,
+            "errors": [],
+            "last_feedback": f"Skipped pre-curate: {staged_words} words < min_words ({min_words})",
+            "out_dir": str(out_dir),
+            "pr_body_path": "",
+            "backend": backend,
+            "model": rep_model,
+            "wall_s": wall_s,
+            "usage": {},
+            "metrics": metrics,
+        }
+        helper.append_run_log(
+            mode="curate", pmcid=pmcid, backend=backend, model=rep_model, status="skipped_abstract_only",
+            usage={}, wall_s=wall_s,
+            details={"word_count": staged_words, "min_words": min_words, "attempts": 0},
+            run_log_path=run_log_path,
+        )
+        return result
     if resolver is None:
         resolver = a4b_builder.RegistryResolver(repo)
 
@@ -360,11 +433,13 @@ def run_curate_one(
                 if last_draft is not None:
                     prompt = (
                         "The deterministic Format 0.4 compiler / `a4b check-paper` reported these issues on your JSON:\n"
-                        f"<<<ISSUES\n{last_feedback[:3500]}\nISSUES>>>\n"
+                        f"<<<ISSUES\n{last_feedback[:4000]}\nISSUES>>>\n"
                         "Do NOT repeat unchanged claims. Return a SMALL JSON PATCH object using only the needed keys:\n"
-                        '{"add_contexts": [...], "add_experiments": [...], "add_claims": [...], '
-                        '"replace_claims": {"<0-based index>": {...}}, "drop_claim_indices": [...], '
-                        '"add_skipped_figures": [{"figure_or_table": "...", "reason": "..."}]}'
+                        '{"add_contexts": [...], "add_experiments": [...], "replace_experiments": [...], '
+                        '"add_claims": [...], "replace_claims": {"<claim_id or exact draft_index>": {...}}, '
+                        '"drop_claim_indices": ["<claim_id or exact draft_index>"], '
+                        '"add_skipped_figures": [{"figure_or_table": "...", "reason": "..."}]}\n'
+                        "Prefer compiled claim_id keys (e.g. \"PMC12345.c07\") or the exact draft_index shown in ISSUES."
                     )
                 else:
                     prompt = (
@@ -388,7 +463,15 @@ def run_curate_one(
                 last_feedback = "Reply did not contain a valid JSON object. Reply with ONLY ONE JSON object."
                 continue
 
-            draft = apply_curate_patch(last_draft, parsed) if (attempt > 0 and last_draft is not None) else parsed
+            draft = (
+                apply_curate_patch(
+                    last_draft,
+                    parsed,
+                    claim_index_map=(last_compiled or {}).get("claim_index_map"),
+                )
+                if (attempt > 0 and last_draft is not None)
+                else parsed
+            )
             last_draft = draft
 
             compiled = a4b_builder.compile_curate_draft(
@@ -474,6 +557,7 @@ def run_review_one(
     out_file: Path,
     reviewer: str = "",
     reviewer_id: int = 0,
+    require_real_reviewer_id: bool = False,
     backend: str = "agy",
     model: str = "",
     effort: str = "",
@@ -484,10 +568,18 @@ def run_review_one(
     run_log_path: Path | None = None,
 ) -> dict[str, Any]:
     """End-to-end headless claim review for one merged paper -> validated `reviews/<login>.yaml`."""
+    pmcid = a4b_env.validate_pmcid(pmcid)
     cfg = cfg if cfg is not None else a4b_env.load_config()
     bm, eff, rep_model = resolve_route(backend, "review", model, effort, cfg)
-    reviewer = reviewer or cfg.get("github_login") or "reviewer"
-    reviewer_id = int(reviewer_id or cfg.get("github_user_id") or 100001)
+    raw_reviewer = str(reviewer or cfg.get("github_login") or "").strip()
+    raw_uid = int(reviewer_id or cfg.get("github_user_id") or 0)
+    if require_real_reviewer_id:
+        if not raw_reviewer or raw_reviewer in ("your-github-login", "reviewer"):
+            raise ValueError("Set a real github_login (or --reviewer) before running a live review.")
+        if raw_uid <= 0:
+            raise ValueError("Set a real numeric github_user_id (or --reviewer-id) before running a live review.")
+    reviewer = raw_reviewer or "reviewer"
+    reviewer_id = raw_uid or 100001
 
     t0 = time.time()
     staged = helper.stage_paper_external(pmcid, cache_dir=cache_dir, cfg=cfg)
@@ -679,14 +771,28 @@ def main(argv: list[str] | None = None) -> int:
 
     if not args.pmcid:
         ap.error("--pmcid is required for curate, review, and rerun modes")
+    try:
+        args.pmcid = a4b_env.validate_pmcid(args.pmcid)
+    except ValueError as exc:
+        print(f"ERROR: {exc}", file=sys.stderr)
+        return 2
 
     if args.mode == "rerun":
         pdir = Path(args.paper_dir) if args.paper_dir else (repo / "papers" / args.pmcid[:7] / args.pmcid)
+        login_r = str(args.reviewer or cfg.get("github_login") or "").strip()
+        uid_r = int(args.reviewer_id or cfg.get("github_user_id") or 0)
+        if not args.dry_run:
+            if not cfg.get("owner_approved", False):
+                print("ERROR: owner_approved is false in state/config.json; pass --dry-run or approve in config.", file=sys.stderr)
+                return 2
+            if not login_r or login_r in ("your-github-login", "contributor") or uid_r <= 0:
+                print("ERROR: Set valid github_login and numeric github_user_id in state/config.json (or --reviewer/--reviewer-id) before a live rerun.", file=sys.stderr)
+                return 2
         t0 = time.time()
         res = a4b_builder.run_deterministic_rerun(
             pdir,
-            contributor=args.reviewer or cfg.get("github_login") or "contributor",
-            contributor_id=int(args.reviewer_id or cfg.get("github_user_id") or 1),
+            contributor=login_r or "contributor",
+            contributor_id=uid_r or 1,
             agent_name="agents4bio-agent",
             model_name="deterministic-python",
             dry_run=args.dry_run,
@@ -713,6 +819,7 @@ def main(argv: list[str] | None = None) -> int:
                     print("ERROR: owner_approved is false in state/config.json; pass --dry-run or approve in config.", file=sys.stderr)
                     return 2
                 out_dir = repo / "papers" / args.pmcid[:7] / args.pmcid
+            min_w = 0 if args.allow_abstract_only else (args.min_words if args.min_words is not None else 0)
             res = run_curate_one(
                 args.pmcid,
                 out_dir=out_dir,
@@ -720,6 +827,7 @@ def main(argv: list[str] | None = None) -> int:
                 model=args.model,
                 effort=args.effort,
                 timeout_s=args.timeout if args.backend not in local_llm.LOCAL_BACKENDS else max(args.timeout, 900.0),
+                min_words=min_w,
                 offline_text=not args.verify_licence,
                 cfg=cfg,
             )
@@ -728,7 +836,16 @@ def main(argv: list[str] | None = None) -> int:
 
         # review
         pdir = Path(args.paper_dir) if args.paper_dir else (repo / "papers" / args.pmcid[:7] / args.pmcid)
-        rev_login = (args.reviewer or cfg.get("github_login") or "reviewer").lower()
+        raw_login = str(args.reviewer or cfg.get("github_login") or "").strip()
+        raw_uid = int(args.reviewer_id or cfg.get("github_user_id") or 0)
+        if not args.dry_run:
+            if not cfg.get("owner_approved", False):
+                print("ERROR: owner_approved is false in state/config.json; pass --dry-run or approve in config.", file=sys.stderr)
+                return 2
+            if not raw_login or raw_login in ("your-github-login", "reviewer") or raw_uid <= 0:
+                print("ERROR: Set valid github_login and numeric github_user_id in state/config.json (or --reviewer/--reviewer-id) before a live review.", file=sys.stderr)
+                return 2
+        rev_login = (raw_login or "reviewer").lower()
         if args.out_file:
             out_file = Path(args.out_file)
         elif args.dry_run:
@@ -737,9 +854,6 @@ def main(argv: list[str] | None = None) -> int:
             pdir = tmp_pdir
             out_file = pdir / "reviews" / f"{rev_login}.yaml"
         else:
-            if not cfg.get("owner_approved", False):
-                print("ERROR: owner_approved is false in state/config.json; pass --dry-run or approve in config.", file=sys.stderr)
-                return 2
             out_file = pdir / "reviews" / f"{rev_login}.yaml"
 
         res = run_review_one(
@@ -747,7 +861,8 @@ def main(argv: list[str] | None = None) -> int:
             paper_dir=pdir,
             out_file=out_file,
             reviewer=rev_login,
-            reviewer_id=args.reviewer_id,
+            reviewer_id=raw_uid,
+            require_real_reviewer_id=not args.dry_run,
             backend=args.backend,
             model=args.model,
             effort=args.effort,

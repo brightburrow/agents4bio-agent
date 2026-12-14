@@ -77,9 +77,11 @@ def stage_paper_external(
     open-data mirror first, Europe PMC fallback) and writes `<cache>/<PMCID>/paper.txt`,
     `meta.json`, `sentences.json`, and `digest.txt`.
     """
+    pmcid = a4b_env.validate_pmcid(pmcid)
     a4b_env.ensure_a4b_importable(cfg)
     import xml.etree.ElementTree as ET
     from a4b import paper_search, paper_text
+    from a4b.completeness import count_paper_words_and_result_stats
 
     base = Path(cache_dir) if cache_dir else a4b_env.resolve_external_cache_dir(cfg)
     stage = (base / pmcid).resolve()
@@ -101,6 +103,7 @@ def stage_paper_external(
         meta_path.write_text(json.dumps(meta, indent=2, ensure_ascii=False), encoding="utf-8")
 
     digest = a4b_digest.build_curate_digest(pmcid, text, paper_meta=meta)
+    word_count, _stat_sents = count_paper_words_and_result_stats(text)
     (stage / "digest.txt").write_text(digest["digest_text"], encoding="utf-8")
     (stage / "sentences.json").write_text(json.dumps(digest["sentences"], ensure_ascii=False), encoding="utf-8")
     (stage / "paper_map.json").write_text(json.dumps(digest["paper_map"], indent=2), encoding="utf-8")
@@ -112,6 +115,7 @@ def stage_paper_external(
         "digest_path": str(stage / "digest.txt"),
         "meta": meta,
         "paper_map": digest["paper_map"],
+        "word_count": word_count,
         "total_sentences": digest["total_sentences"],
         "raw_chars": digest["raw_chars"],
         "digest_chars": digest["digest_chars"],

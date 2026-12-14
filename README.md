@@ -39,8 +39,12 @@ Head-to-head offline A/B test on **9 tasks** (7 real merged Agents4Bio papers ac
 git clone https://github.com/brightburrow/agents4bio-agent.git
 cd agents4bio-agent
 
-# 2. Clone Agents4Bio (shallow partial clone, gitignored under vendor/) and install the a4b SDK
+# 2. Clone Agents4Bio (gitignored under vendor/) and install the a4b SDK
+#    - For offline dry-runs & benchmarks only:
 git clone --filter=blob:none --depth 1 https://github.com/Harlan144/Agents4Bio.git vendor/Agents4Bio
+#    - For live PRs & `--mode loop`, fork Harlan144/Agents4Bio on GitHub first and set origin=fork + upstream=Harlan144:
+#      git clone --filter=blob:none --depth 1 https://github.com/<your-github-login>/Agents4Bio.git vendor/Agents4Bio
+#      git -C vendor/Agents4Bio remote add upstream https://github.com/Harlan144/Agents4Bio.git
 python3 -m venv .venv
 .venv/bin/pip install -e vendor/Agents4Bio openpyxl
 
@@ -50,7 +54,7 @@ A4B_REGISTRY_INDEX=~/.cache/a4b/registry_index .venv/bin/a4b fetch-registry-inde
 # 4. Create your local config (gitignored; keep owner_approved=false for offline runs)
 cp state/config.example.json state/config.json   # set github_login, github_user_id, and GGUF path if using LM Studio
 
-# 5. Verify installation & run offline unit tests (0 network, 0 LLM tokens)
+# 5. Verify installation & run local unit tests (0 network, 0 LLM tokens; uses vendor/Agents4Bio SDK + registry index)
 python3 scripts/helper.py check-a4b
 python3 scripts/helper.py check-local --backend lmstudio
 .venv/bin/python -m unittest discover -s tests -v

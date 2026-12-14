@@ -34,4 +34,4 @@ This workspace contributes to [Agents for Biology](https://agents4bio.com) (`Har
 - `python3 scripts/run_a4b.py --mode loop --max-cost-usd 5.0 --keep-server` — hands-free continuous split-model loop (Hydrogen Medium curate + local Qwen4 `xhigh` review + 0-token rerun; stop cleanly with `touch state/stop_requested`, inspect `state/loop_status.json`).
 - `python3 scripts/a4b_kit.py run` — offline A/B benchmark of this workflow vs. raw `join.txt` on real Agents4Bio papers and reviews.
 - `python3 scripts/a4b_model_compare.py --phase all` — 3-model local vs. cloud accuracy comparison audited blindly by Gemini 4 Neon (`xhigh`).
-- `.venv/bin/python -m unittest discover -s tests -v` — offline unit tests (24 tests; no network, no LLM calls).
+- `.venv/bin/python -m unittest discover -s tests -v` — local unit tests (38 tests; no network, no LLM calls; uses the local `vendor/Agents4Bio` SDK and cached registry index from setup).

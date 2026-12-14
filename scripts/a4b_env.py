@@ -11,6 +11,7 @@ import hashlib
 import json
 import os
 from pathlib import Path
+import re
 import subprocess
 import sys
 from typing import Any
@@ -23,6 +24,15 @@ EXAMPLE_CONFIG_PATH = STATE_DIR / "config.example.json"
 RUN_LOG_PATH = STATE_DIR / "run_log.jsonl"
 UPSTREAM_PIN_PATH = SCRIPTS_DIR / "upstream_pin.json"
 RUBRICS_DIR = WORKSPACE / ".agents" / "skills" / "agents4bio-worker" / "references"
+PMCID_RE = re.compile(r"^PMC[0-9]{4,12}$")
+
+
+def validate_pmcid(pmcid: str) -> str:
+    """Validate canonical `PMC<digits>` format before using a PMCID in file or git paths."""
+    s = str(pmcid or "").strip()
+    if not PMCID_RE.fullmatch(s):
+        raise ValueError(f"Invalid PMCID {pmcid!r}: expected 'PMC' followed by 4-12 digits")
+    return s
 
 
 def load_config(path: str | Path | None = None) -> dict[str, Any]:
