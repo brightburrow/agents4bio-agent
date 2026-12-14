@@ -860,7 +860,7 @@ def run_loop(
             keep_server=keep_server,
             allow_sleep=allow_sleep,
             log=log,
-        ):
+        ) as server_session:
             while True:
                 if stop_requested(stop_file):
                     status_doc["stop_reason"] = "stop_requested"
@@ -956,6 +956,8 @@ def run_loop(
                                 raise RuntimeError(f"git checkout -B {branch} failed: {err.strip()}")
 
                         if kind == "curate":
+                            if c_backend in local_llm.LOCAL_BACKENDS and hasattr(server_session, "ensure_healthy"):
+                                server_session.ensure_healthy()
                             out_dir = (
                                 Path(tempfile.mkdtemp(prefix=f"a4b-loop-curate-{pmcid}-")) / "papers" / shard / pmcid
                                 if dry_run
@@ -1025,6 +1027,8 @@ def run_loop(
                             log(f"[loop] OK curate {pmcid}: {res.get('claims_count')} claims, ${cost:.4f} -> {pr_url}")
 
                         elif kind == "review":
+                            if r_backend in local_llm.LOCAL_BACKENDS and hasattr(server_session, "ensure_healthy"):
+                                server_session.ensure_healthy()
                             pdir = repo / "papers" / shard / pmcid
                             out_file = (
                                 Path(tempfile.mkdtemp(prefix=f"a4b-loop-rev-{pmcid}-")) / f"{login.lower()}.yaml"

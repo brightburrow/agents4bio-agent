@@ -193,6 +193,36 @@ class TestLocalLLM(unittest.TestCase):
             self.assertEqual(info2["missing_shards"], [])
             self.assertTrue(info2["draft_gguf_exists"])
 
+    def test_local_server_session_auto_relaunches_after_crash(self):
+        import run_a4b
+        port = _free_port()
+        with tempfile.TemporaryDirectory() as td:
+            stub = Path(td) / "stub_server.py"
+            stub.write_text(STUB_SERVER_PY, encoding="utf-8")
+            cfg = {
+                "local_servers": {
+                    "lmstudio": {
+                        "base_url": f"http://127.0.0.1:{port}/v1",
+                        "model": "qwen/qwen4-35b-a3b",
+                        "effort": "xhigh",
+                        "launch": [sys.executable, str(stub), str(port)],
+                        "launch_wait_s": 15,
+                    }
+                }
+            }
+            with run_a4b.LocalServerSession("lmstudio", cfg, allow_sleep=True, log=lambda _m: None) as sess:
+                self.assertTrue(local_llm.server_up(f"http://127.0.0.1:{port}/v1"))
+                old_pid = sess.srv.proc.pid if sess.srv and sess.srv.proc else 0
+                # Simulate mid-run server death
+                sess.srv.stop()
+                time.sleep(0.2)
+                self.assertFalse(local_llm.server_up(f"http://127.0.0.1:{port}/v1"))
+                # ensure_healthy() must auto-relaunch cleanly
+                sess.ensure_healthy()
+                self.assertTrue(local_llm.server_up(f"http://127.0.0.1:{port}/v1"))
+                new_pid = sess.srv.proc.pid if sess.srv and sess.srv.proc else 0
+                self.assertNotEqual(old_pid, new_pid)
+
 
 if __name__ == "__main__":
     unittest.main()

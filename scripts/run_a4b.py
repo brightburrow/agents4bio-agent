@@ -193,6 +193,29 @@ class LocalServerSession:
             raise
         return self
 
+    def ensure_healthy(self) -> None:
+        """Re-check local server health before each task; relaunch headlessly if it exited mid-run."""
+        if self.backend not in local_llm.LOCAL_BACKENDS:
+            return
+        settings = local_llm.server_settings(self.cfg, self.backend)
+        key = local_llm.api_key_for(settings)
+        if local_llm.server_up(settings["base_url"], key):
+            return
+        if self.srv is not None:
+            self.srv.stop()
+            self.srv = None
+        self.log(f"Local {self.backend} server at {settings['base_url']} is down; relaunching headlessly...")
+        log_path = str(a4b_env.STATE_DIR / f"{self.backend}-server.log")
+        self.srv = local_llm.ensure_server(
+            settings, log_path, allow_launch=self.allow_launch, log=self.log,
+        )
+        if not settings["model"]:
+            self.served_model = local_llm.detect_served_model(
+                self.backend, settings["base_url"], key,
+            )
+        else:
+            self.served_model = settings["model"]
+
     def __exit__(self, exc_type: Any = None, _exc_val: Any = None, _exc_tb: Any = None) -> None:
         force_stop = bool(exc_type is not None and getattr(exc_type, "_force_stop_server", False))
         if self.srv is not None and (not self.keep_server or force_stop):
