@@ -221,6 +221,346 @@ class TestRunnersAndBenchmark(unittest.TestCase):
             self.assertEqual(st15, "SECRET_BLOCKED")
             self.assertIn("secret", msg15)
 
+    def test_apply_curate_patch_requires_contexts_and_reports_invalid_targets(self):
+        base = {
+            "models": [{"model_id": "m1", "label": "old-m1"}],
+            "contexts": [{"context_id": "ctx1", "taxon": "NCBITaxon:10090"}],
+            "experiments": [{"experiment_id": "e01", "assay": "old"}],
+            "claims": [{"predicate": "increases"}],
+        }
+        # Missing `contexts` must NOT wipe base draft as a full replacement
+        merged = run_a4b.apply_curate_patch(base, {
+            "experiments": [{"experiment_id": "e02"}],
+            "claims": [{"predicate": "decreases"}],
+        })
+        self.assertEqual(merged["contexts"], base["contexts"])
+        self.assertEqual(merged["models"], base["models"])
+
+        invalid: list[str] = []
+        patched = run_a4b.apply_curate_patch(
+            base,
+            {
+                "replace_models": [{"model_id": "m1", "label": "new-m1"}, {"model_id": "m2", "label": "added-m2"}],
+                "replace_contexts": [{"context_id": "ctx1", "taxon": "NCBITaxon:9606"}],
+                "replace_claims": {"c99": {"predicate": "binds"}},
+                "drop_claim_indices": [99],
+                "drop_claim_ids": ["PMC0000.c88"],
+            },
+            claim_index_map={"PMC0000.c01": 0},
+            invalid_targets=invalid,
+        )
+        self.assertEqual(len(patched["models"]), 2)
+        self.assertEqual(patched["models"][0]["label"], "new-m1")
+        self.assertEqual(patched["contexts"][0]["taxon"], "NCBITaxon:9606")
+        self.assertEqual(len(invalid), 3)
+
+    def test_curate_repair_appends_parse_error_and_blocks_unresolved_feedback(self):
+        fake_staged = {
+            "pmcid": "PMC9999222",
+            "stage_dir": "",
+            "text_path": "",
+            "digest_text": "Paper digest",
+            "paper_text": "Paper text",
+            "meta": {"title": "Test", "access_status": "open_access_reuse"},
+            "paper_map": {},
+            "sentences": [],
+            "word_count": 2000,
+        }
+        fake_compiled = {
+            "claims": {"claims": []},
+            "experiments": {"experiments": []},
+            "resolver_stats": {},
+            "claim_index_map": {},
+            "blocking_issues": [],
+            "semantic_warnings": [],
+        }
+        seen_prompts: list[str] = []
+
+        class FakeReader:
+            def __init__(self, **_kw):
+                self.usage = {}
+                self.messages = []
+                self.backend = "agy"
+            def ask(self, prompt, first):
+                seen_prompts.append(prompt)
+                if first:
+                    return "SUCCESS", '{"contexts": [], "experiments": [], "claims": []}'
+                return "SUCCESS", "not valid json at all"
+            def close(self):
+                pass
+
+        with tempfile.TemporaryDirectory() as td:
+            fake_staged["stage_dir"] = td
+            fake_staged["text_path"] = str(Path(td) / "PMC9999222.txt")
+            with mock.patch.object(helper, "stage_paper_external", return_value=fake_staged), \
+                 mock.patch.object(run_a4b, "BareReader", FakeReader), \
+                 mock.patch.object(run_a4b.a4b_builder, "RegistryResolver", return_value=object()), \
+                 mock.patch.object(run_a4b.a4b_builder, "compile_curate_draft", return_value=fake_compiled), \
+                 mock.patch.object(run_a4b.a4b_builder, "write_curate_entry"), \
+                 mock.patch.object(run_a4b.a4b_builder, "run_check_paper", return_value=(0, {"errors": [], "completeness": {}})), \
+                 mock.patch.object(run_a4b.a4b_builder, "format_repair_feedback", return_value="Uncovered Figure 2"), \
+                 mock.patch.object(run_a4b.a4b_builder, "build_pr_body", return_value="PR body"):
+                res = run_a4b.run_curate_one(
+                    "PMC9999222",
+                    out_dir=Path(td) / "out",
+                    max_repairs=1,
+                    cfg={"github_login": "tester"},
+                    run_log_path=Path(td) / "run_log.jsonl",
+                )
+        self.assertEqual(res["status"], "failed")
+        self.assertIn("Uncovered Figure 2", res["last_feedback"])
+        self.assertIn("valid JSON object", res["last_feedback"])
+
+    def test_zero_word_paper_skipped_before_llm(self):
+        fake_staged = {
+            "pmcid": "PMC9999333",
+            "stage_dir": "/tmp/fake",
+            "text_path": "/tmp/fake/PMC9999333.txt",
+            "digest_text": "",
+            "paper_text": "",
+            "meta": {"title": "Empty", "access_status": "open_access_reuse"},
+            "paper_map": {},
+            "sentences": [],
+            "word_count": 0,
+        }
+        with tempfile.TemporaryDirectory() as td, \
+             mock.patch.object(helper, "stage_paper_external", return_value=fake_staged), \
+             mock.patch.object(run_a4b, "BareReader", side_effect=AssertionError("LLM should not be called")):
+            res = run_a4b.run_curate_one(
+                "PMC9999333",
+                out_dir=Path(td) / "PMC9999333",
+                min_words=500,
+                cfg={"github_login": "tester"},
+                run_log_path=Path(td) / "run_log.jsonl",
+            )
+        self.assertEqual(res["status"], "skipped_abstract_only")
+        self.assertEqual(res["attempts"], 0)
+
+    def test_run_review_one_rejects_non_reuse_access_status(self):
+        fake_staged = {
+            "pmcid": "PMC9999444",
+            "stage_dir": "/tmp/fake",
+            "text_path": "/tmp/fake/PMC9999444.txt",
+            "paper_text": "paper",
+            "meta": {"title": "Closed", "access_status": "open_access_non_reuse"},
+        }
+        with tempfile.TemporaryDirectory() as td, \
+             mock.patch.object(helper, "stage_paper_external", return_value=fake_staged), \
+             mock.patch.object(run_a4b, "BareReader", side_effect=AssertionError("LLM should not be called")):
+            res = run_a4b.run_review_one(
+                "PMC9999444",
+                paper_dir=Path(td),
+                out_file=Path(td) / "out.yaml",
+                reviewer="tester",
+                reviewer_id=12345,
+                require_real_reviewer_id=True,
+                cfg={"github_login": "tester", "github_user_id": 12345},
+                run_log_path=Path(td) / "run_log.jsonl",
+            )
+        self.assertEqual(res["status"], "skipped_non_reuse")
+        self.assertEqual(res["attempts"], 0)
+
+    def test_bare_reader_keeps_tab_open_on_human_gate(self):
+        reader = run_a4b.BareReader(
+            backend="gemini_handoff",
+            model="Hydrogen",
+            effort="medium",
+            system_prompt="sys",
+            cfg={"gemini_handoff": {"cli_path": "/fake/cli", "close_tab_on_close": True}},
+            session_key="agents4bio:curate:PMC9999555",
+        )
+        reader.handoff_tab_id = "TAB42"
+        with mock.patch.object(gemini_handoff_cli, "invoke_gemini_handoff", return_value=("HUMAN_GATE", "CAPTCHA", {}, {"tab_id": "TAB42"})), \
+             mock.patch.object(gemini_handoff_cli, "cleanup_session") as mock_clean:
+            st, _ = reader.ask("hello", first=True)
+            self.assertEqual(st, "HUMAN_GATE")
+            reader.close()
+        self.assertFalse(mock_clean.call_args.kwargs["close_tab"])
+
+    def test_local_server_ensure_healthy_busy_slot_and_mid_request_retry(self):
+        sess = run_a4b.LocalServerSession("lmstudio", {"local_servers": {"lmstudio": {"model": "m"}}}, log=lambda _m: None)
+        sess.srv = mock.Mock()
+        sess.srv.proc = mock.Mock()
+        sess.srv.proc.poll.return_value = None  # alive & busy!
+        # Probe 1 times out, probe 2 succeeds -> MUST NOT stop/relaunch server
+        with mock.patch.object(local_llm, "server_up", side_effect=[False, True]) as mock_up:
+            sess.ensure_healthy(probes=3, probe_timeout_s=10.0, probe_sleep_s=0.0)
+        self.assertEqual(mock_up.call_count, 2)
+        sess.srv.stop.assert_not_called()
+
+        # Mid-request RemoteDisconnected triggers 1 health check + retry
+        class FakeLocalReader:
+            backend = "lmstudio"
+            def __init__(self):
+                self.calls = 0
+                self.messages = [{"role": "system", "content": "s"}]
+            def ask(self, prompt, first):
+                self.calls += 1
+                self.messages.append({"role": "user", "content": prompt})
+                if self.calls == 1:
+                    return "ERROR", "RemoteDisconnected: Remote end closed connection without response"
+                return "SUCCESS", '{"ok": true}'
+
+        fake_reader = FakeLocalReader()
+        fake_sess = mock.Mock()
+        st, reply, retried = run_a4b._ask_with_local_recovery(
+            fake_reader, "audit", first=True, server_session=fake_sess, retried_conn=False, log=lambda _m: None
+        )
+        self.assertEqual((st, reply, retried), ("SUCCESS", '{"ok": true}', True))
+        fake_sess.ensure_healthy.assert_called_once()
+        self.assertEqual(fake_reader.calls, 2)
+        # Ensure failed user turn was popped before retry (no duplicate user message)
+        self.assertEqual(sum(1 for m in fake_reader.messages if m["role"] == "user"), 1)
+
+    def test_helper_check_local_and_review_build_guards(self):
+        # Missing -m in launch argv -> ready=False
+        with mock.patch.object(local_llm, "server_up", return_value=False), \
+             mock.patch.object(local_llm, "launch_argv", return_value=["/bin/llama-server", "--port", "1235"]), \
+             mock.patch.object(local_llm, "inspect_gguf_args", return_value={
+                 "gguf_path": "", "gguf_exists": None, "missing_shards": [],
+                 "draft_gguf_path": "", "draft_gguf_exists": None,
+             }), \
+             mock.patch.object(a4b_env, "load_config", return_value={"local_servers": {"lmstudio": {"model": "muse"}}}):
+            rc = helper.cmd_check_local(mock.Mock(config="", backend="lmstudio"))
+        self.assertEqual(rc, 1)
+
+        # Server up, but configured_model missing from served_models -> ready=False
+        with mock.patch.object(local_llm, "server_up", return_value=True), \
+             mock.patch.object(local_llm, "list_models", return_value=["other-model"]), \
+             mock.patch.object(local_llm, "launch_argv", return_value=[]), \
+             mock.patch.object(local_llm, "inspect_gguf_args", return_value={
+                 "gguf_path": "", "gguf_exists": None, "missing_shards": [],
+                 "draft_gguf_path": "", "draft_gguf_exists": None,
+             }), \
+             mock.patch.object(a4b_env, "load_config", return_value={"local_servers": {"lmstudio": {"model": "muse-glimmer-1.5"}}}):
+            rc2 = helper.cmd_check_local(mock.Mock(config="", backend="lmstudio"))
+        self.assertEqual(rc2, 1)
+
+        # cmd_review_build refuses placeholder reviewer/id when not dry_run
+        with mock.patch.object(a4b_env, "load_config", return_value={"github_login": "your-github-login", "github_user_id": 0}):
+            rc3 = helper.cmd_review_build(mock.Mock(
+                config="", pmcid="PMC1234567", draft="d.json", paper_dir="", out_file="",
+                cache_dir="", reviewer="", reviewer_id=0, model="", dry_run=False,
+            ))
+        self.assertEqual(rc3, 2)
+
+    def test_cross_module_regressions_extract_handoff_benchmark(self):
+        # 1. Multi-fence extract_json_object returns LAST dict
+        raw = "Example:\n```json\n{\"bad_example\": 1}\n```\nAnswer:\n```json\n{\"real\": 2}\n```"
+        obj = local_llm.extract_json_object(raw)
+        self.assertEqual(obj, {"real": 2})
+
+        # 2. gemini_handoff_cli _parse_json_stdout tolerates trailing non-JSON text via raw_decode
+        parsed = gemini_handoff_cli._parse_json_stdout('{"ok": true, "reply": "hi"} trailing notice')
+        self.assertEqual(parsed, {"ok": True, "reply": "hi"})
+
+        # 3. benchmark.usage_metrics ignores boolean counters
+        m = benchmark.usage_metrics(
+            {"input_tokens": True, "cache_read_tokens": False, "output_tokens": 100, "num_turns": True},
+            "gemini-4-hydrogen-medium",
+        )
+        self.assertEqual(m["uncached_input_tokens"], 0)
+        self.assertEqual(m["cache_read_tokens"], 0)
+        self.assertEqual(m["output_tokens"], 100)
+        self.assertEqual(m["num_turns"], 1)  # raw_turns=0 because True rejected -> inferred 1 turn for processed=100
+        m_zero = benchmark.usage_metrics(
+            {"input_tokens": True, "cache_read_tokens": False, "output_tokens": True, "num_turns": True},
+            "gemini-4-hydrogen-medium",
+        )
+        self.assertEqual(m_zero["output_tokens"], 0)
+        self.assertEqual(m_zero["num_turns"], 0)
+
+    def test_run_curate_one_self_audit_opt_in_and_non_runtime_loop_error(self):
+        fake_staged = {
+            "pmcid": "PMC9999666",
+            "stage_dir": "",
+            "text_path": "",
+            "digest_text": "Paper digest",
+            "paper_text": "Paper text",
+            "meta": {"title": "Test", "access_status": "open_access_reuse"},
+            "paper_map": {},
+            "sentences": [],
+            "word_count": 2000,
+        }
+        fake_compiled = {
+            "claims": {"claims": [{"claim_id": "PMC9999666.c01", "predicate": "increases"}]},
+            "experiments": {"contexts": [], "experiments": []},
+            "resolver_stats": {},
+            "claim_index_map": {},
+            "blocking_issues": [],
+            "semantic_warnings": [],
+        }
+
+        class FakeReader:
+            def __init__(self, backend="agy", **_kw):
+                self.backend = backend
+                self.usage = {}
+                self.messages = []
+            def ask(self, _prompt, first):
+                if self.backend == "lmstudio":
+                    return "SUCCESS", '{"flags": [{"claim_id": "PMC9999666.c01", "issue": "overclaim", "reason": "no test"}]}'
+                return "SUCCESS", '{"contexts": [], "experiments": [], "claims": []}'
+            def close(self):
+                pass
+
+        with tempfile.TemporaryDirectory() as td:
+            fake_staged["stage_dir"] = td
+            fake_staged["text_path"] = str(Path(td) / "PMC9999666.txt")
+            with mock.patch.object(helper, "stage_paper_external", return_value=fake_staged), \
+                 mock.patch.object(run_a4b, "BareReader", FakeReader), \
+                 mock.patch.object(run_a4b.a4b_builder, "RegistryResolver", return_value=object()), \
+                 mock.patch.object(run_a4b.a4b_builder, "compile_curate_draft", return_value=fake_compiled), \
+                 mock.patch.object(run_a4b.a4b_builder, "write_curate_entry"), \
+                 mock.patch.object(run_a4b.a4b_builder, "run_check_paper", return_value=(0, {"errors": [], "completeness": {}})), \
+                 mock.patch.object(run_a4b.a4b_builder, "format_repair_feedback", return_value=None), \
+                 mock.patch.object(run_a4b.a4b_builder, "build_pr_body", return_value="PR body"):
+                res = run_a4b.run_curate_one(
+                    "PMC9999666",
+                    out_dir=Path(td) / "out",
+                    self_audit=True,
+                    cfg={"github_login": "tester"},
+                    run_log_path=Path(td) / "run_log.jsonl",
+                )
+        self.assertEqual(res["status"], "passed")
+        self.assertEqual(res["self_audit_status"], "ok")
+        self.assertEqual(len(res["self_audit_flags"]), 1)
+        self.assertEqual(res["self_audit_flags"][0]["issue"], "overclaim")
+
+        # run_a4b.main catches non-RuntimeError exceptions from a4b_loop.run_loop cleanly
+        import a4b_loop
+        with mock.patch.object(a4b_loop, "run_loop", side_effect=ValueError("bad config value")):
+            rc = run_a4b.main(["--mode", "loop", "--dry-run"])
+        self.assertEqual(rc, 2)
+
+    def test_helper_stage_version_invalidation_and_atomic_writes(self):
+        fake_xml = b"<article/>"
+        fake_meta = {"pmcid": "PMC9999777", "title": "T", "access_status": "open_access_reuse", "source": "pmc-mirror"}
+        fake_digest = {
+            "digest_text": "digest",
+            "sentences": [{"id": 1, "text": "hello"}],
+            "paper_map": {},
+            "total_sentences": 1,
+            "raw_chars": 5,
+            "digest_chars": 6,
+            "reduction_pct": 0.0,
+        }
+        with tempfile.TemporaryDirectory() as td:
+            stage = Path(td) / "PMC9999777"
+            stage.mkdir()
+            (stage / "PMC9999777.txt").write_text("stale text", encoding="utf-8")
+            (stage / "meta.json").write_text('{"access_status": "open_access_reuse"}', encoding="utf-8")
+            (stage / "stage_meta.json").write_text('{"stage_version": 1}', encoding="utf-8")
+            with mock.patch.object(helper, "_fetch_article_xml_and_text", return_value=(fake_xml, "fresh text", {}, "pmc-mirror", [], "cc-by")) as mock_fetch, \
+                 mock.patch.object(helper, "_extract_xml_metadata", return_value=fake_meta), \
+                 mock.patch.object(helper.a4b_digest, "build_curate_digest", return_value=fake_digest):
+                res = helper.stage_paper_external("PMC9999777", cache_dir=Path(td), cfg={})
+                self.assertEqual(mock_fetch.call_count, 1)
+                self.assertEqual(res["paper_text"], "fresh text")
+                # Second call with matching stage_version hits cache
+                res2 = helper.stage_paper_external("PMC9999777", cache_dir=Path(td), cfg={})
+                self.assertEqual(mock_fetch.call_count, 1)
+                self.assertEqual(res2["paper_text"], "fresh text")
+
 
 if __name__ == "__main__":
     unittest.main()

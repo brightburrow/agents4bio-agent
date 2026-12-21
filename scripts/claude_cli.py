@@ -60,11 +60,38 @@ def normalize_claude_usage(env_out: dict[str, Any] | None) -> dict[str, Any]:
         "output_tokens": out,
         "total_tokens": plain + cache_write + cache_read + out,
     }
-    if isinstance(env_out.get("total_cost_usd"), (int, float)):
+    if isinstance(env_out.get("total_cost_usd"), (int, float)) and not isinstance(env_out.get("total_cost_usd"), bool):
         usage["cost_usd"] = round(float(env_out["total_cost_usd"]), 6)
-    if isinstance(env_out.get("num_turns"), int):
+    if isinstance(env_out.get("num_turns"), int) and not isinstance(env_out.get("num_turns"), bool):
         usage["num_turns"] = env_out["num_turns"]
     return usage
+
+
+def _parse_last_json_dict(raw_out: str) -> dict[str, Any] | None:
+    s = (raw_out or "").strip()
+    if not s:
+        return None
+    try:
+        obj = json.loads(s)
+        return obj if isinstance(obj, dict) else None
+    except ValueError:
+        pass
+    dec = json.JSONDecoder()
+    last_obj: dict[str, Any] | None = None
+    idx = 0
+    while True:
+        pos = s.find("{", idx)
+        if pos < 0:
+            return last_obj
+        try:
+            obj, end_rel = dec.raw_decode(s[pos:])
+            if isinstance(obj, dict):
+                last_obj = obj
+                idx = pos + max(1, end_rel)
+                continue
+        except ValueError:
+            pass
+        idx = pos + 1
 
 
 def merge_claude_usage(first: dict[str, Any] | None, second: dict[str, Any] | None) -> dict[str, Any]:
@@ -74,12 +101,25 @@ def merge_claude_usage(first: dict[str, Any] | None, second: dict[str, Any] | No
     if not second:
         return dict(first)
     keys = ("input_tokens", "cache_read_tokens", "output_tokens", "cost_usd")
-    if all(float(second.get(k) or 0) >= float(first.get(k) or 0) for k in keys):
-        return dict(second)
-    out: dict[str, Any] = {}
+    shared = [k for k in keys if k in first and k in second]
+    t1 = first.get("num_turns") if isinstance(first.get("num_turns"), int) and not isinstance(first.get("num_turns"), bool) else 0
+    t2 = second.get("num_turns") if isinstance(second.get("num_turns"), int) and not isinstance(second.get("num_turns"), bool) else 0
+    all_non_dec = bool(shared) and all(float(second.get(k) or 0) >= float(first.get(k) or 0) for k in shared)
+    if all_non_dec or (t2 > t1 > 0):
+        out: dict[str, Any] = {}
+        for k in set(first) | set(second):
+            a, b = first.get(k), second.get(k)
+            if isinstance(a, (int, float)) and isinstance(b, (int, float)) and not isinstance(a, bool) and not isinstance(b, bool):
+                out[k] = round(max(a, b), 6) if isinstance(a, float) or isinstance(b, float) else max(a, b)
+            elif b is not None:
+                out[k] = b
+            else:
+                out[k] = a
+        return out
+    out = {}
     for k in set(first) | set(second):
         a, b = first.get(k), second.get(k)
-        if isinstance(a, (int, float)) and isinstance(b, (int, float)) and not isinstance(a, bool):
+        if isinstance(a, (int, float)) and isinstance(b, (int, float)) and not isinstance(a, bool) and not isinstance(b, bool):
             out[k] = round(a + b, 6) if isinstance(a, float) or isinstance(b, float) else a + b
         else:
             out[k] = b if b is not None else a
@@ -117,14 +157,20 @@ def invoke_claude(
     if resume:
         cmd += ["--resume", resume]
     try:
-        proc = subprocess.run(cmd, cwd=cwd, capture_output=True, text=True, timeout=timeout_s + 30)
+        proc = subprocess.run(
+            cmd,
+            cwd=cwd,
+            capture_output=True,
+            text=True,
+            timeout=timeout_s + 30,
+            stdin=subprocess.DEVNULL,
+        )
     except subprocess.TimeoutExpired:
         return "TIMEOUT", "timeout", {}, resume
     except OSError as e:
         return "ERROR", f"claude could not run: {e}", {}, resume
-    try:
-        env_out = json.loads(proc.stdout)
-    except ValueError:
+    env_out = _parse_last_json_dict(proc.stdout or "")
+    if not isinstance(env_out, dict):
         return "ERROR", (proc.stderr or proc.stdout).strip()[:300], {}, resume
     usage = normalize_claude_usage(env_out)
     ok = env_out.get("subtype") == "success" and not env_out.get("is_error")

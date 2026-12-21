@@ -87,7 +87,10 @@ def merge_usage(a: dict[str, Any] | None, b: dict[str, Any] | None) -> dict[str,
     """Combine usage across resumed `agy -p --conversation` turns without double-counting.
 
     `agy -p --conversation` reports cumulative session totals (mirroring `claude -p --resume`),
-    so when `b` is >= `a` on all core counters, `b` already includes `a` and is kept as-is.
+    though a single counter can occasionally stay flat or dip across turns (and turn 2 may report
+    higher uncached `input_tokens` when context misses cache). When `b` looks cumulative (more
+    turns than `a`, or every shared core counter is >= `a`), merge per-key with `max` instead of
+    falling back to an additive sum that would double-count the entire session.
     """
     a, b = a or {}, b or {}
     if not a:
@@ -95,13 +98,55 @@ def merge_usage(a: dict[str, Any] | None, b: dict[str, Any] | None) -> dict[str,
     if not b:
         return dict(a)
     keys = ("input_tokens", "cache_read_tokens", "output_tokens", "total_tokens")
-    if all(int(b.get(k) or 0) >= int(a.get(k) or 0) for k in keys):
-        return dict(b)
+    shared_keys = [k for k in keys if k in a and k in b]
+    a_turns = int(a.get("num_turns") or 0) if not isinstance(a.get("num_turns"), bool) else 0
+    b_turns = int(b.get("num_turns") or 0) if not isinstance(b.get("num_turns"), bool) else 0
+    all_non_decreasing = bool(shared_keys) and all(int(b.get(k) or 0) >= int(a.get(k) or 0) for k in shared_keys)
+    looks_cumulative = all_non_decreasing or (b_turns > a_turns > 0)
+    if looks_cumulative:
+        out: dict[str, Any] = {}
+        for k in set(a) | set(b):
+            va, vb = a.get(k), b.get(k)
+            if isinstance(va, (int, float)) and isinstance(vb, (int, float)) and not isinstance(va, bool) and not isinstance(vb, bool):
+                out[k] = max(va, vb)
+            elif vb is not None:
+                out[k] = vb
+            else:
+                out[k] = va
+        return out
     out = dict(a)
     for k, v in b.items():
         if isinstance(v, (int, float)) and not isinstance(v, bool):
-            out[k] = out.get(k, 0) + v
+            prev = out.get(k, 0)
+            out[k] = (prev if isinstance(prev, (int, float)) and not isinstance(prev, bool) else 0) + v
     return out
+
+
+def _parse_last_json_dict(raw_out: str) -> dict[str, Any] | None:
+    s = (raw_out or "").strip()
+    if not s:
+        return None
+    try:
+        obj = json.loads(s)
+        return obj if isinstance(obj, dict) else None
+    except ValueError:
+        pass
+    dec = json.JSONDecoder()
+    last_obj: dict[str, Any] | None = None
+    idx = 0
+    while True:
+        pos = s.find("{", idx)
+        if pos < 0:
+            return last_obj
+        try:
+            obj, end_rel = dec.raw_decode(s[pos:])
+            if isinstance(obj, dict):
+                last_obj = obj
+                idx = pos + max(1, end_rel)
+                continue
+        except ValueError:
+            pass
+        idx = pos + 1
 
 
 def invoke_agy(
@@ -138,19 +183,8 @@ def invoke_agy(
         return "ERROR", f"agy could not run: {e}", {}, conv_id
 
     raw_out = (proc.stdout or "").strip()
-    env_out = None
-    # agy may print notices before the final JSON line; try full parse then last JSON line
-    try:
-        env_out = json.loads(raw_out)
-    except ValueError:
-        for line in reversed(raw_out.splitlines()):
-            line = line.strip()
-            if line.startswith("{") and line.endswith("}"):
-                try:
-                    env_out = json.loads(line)
-                    break
-                except ValueError:
-                    pass
+    # agy may print notices before a single- or multi-line JSON object; scan via raw_decode and take the last dict.
+    env_out = _parse_last_json_dict(raw_out)
     if not isinstance(env_out, dict):
         return "ERROR", (proc.stderr or raw_out or "agy printed nothing").strip()[:400], {}, conv_id
 
@@ -159,4 +193,5 @@ def invoke_agy(
     if status == "WAITING" and not allow_tools:
         status, reply = "ERROR", "agy waited for a tool approval; the reader has no tools"
     usage = normalize_agy_usage(env_out.get("usage"), env_out.get("num_turns"))
-    return ("SUCCESS" if status == "SUCCESS" else "ERROR"), reply, usage, str(env_out.get("conversation_id") or conv_id)
+    out_status = "SUCCESS" if status == "SUCCESS" else ("TIMEOUT" if status == "TIMEOUT" else "ERROR")
+    return out_status, reply, usage, str(env_out.get("conversation_id") or conv_id)

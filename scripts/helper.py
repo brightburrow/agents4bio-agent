@@ -21,7 +21,10 @@ import os
 from pathlib import Path
 import subprocess
 import sys
+import tempfile
 from typing import Any
+
+STAGE_VERSION = 2
 
 HERE = Path(__file__).resolve().parent
 if str(HERE) not in sys.path:
@@ -65,6 +68,33 @@ def append_run_log(
         fh.write(json.dumps(row, ensure_ascii=False) + "\n")
 
 
+def _atomic_write_text(path: Path, content: str) -> None:
+    """Write text atomically via temp file + fsync + os.replace in the destination directory."""
+    path.parent.mkdir(parents=True, exist_ok=True)
+    tmp_path = ""
+    try:
+        with tempfile.NamedTemporaryFile(
+            mode="w",
+            encoding="utf-8",
+            dir=str(path.parent),
+            prefix=f".{path.name}.",
+            suffix=".tmp",
+            delete=False,
+        ) as fh:
+            tmp_path = fh.name
+            fh.write(content)
+            fh.flush()
+            os.fsync(fh.fileno())
+        os.replace(tmp_path, path)
+    except BaseException:
+        if tmp_path:
+            try:
+                os.unlink(tmp_path)
+            except OSError:
+                pass
+        raise
+
+
 def stage_paper_external(
     pmcid: str,
     *,
@@ -92,22 +122,38 @@ def stage_paper_external(
 
     txt_path = stage / f"{pmcid}.txt"
     meta_path = stage / "meta.json"
+    stage_meta_path = stage / "stage_meta.json"
 
-    if txt_path.is_file() and meta_path.is_file():
+    cache_valid = False
+    if txt_path.is_file() and meta_path.is_file() and stage_meta_path.is_file():
+        try:
+            sm = json.loads(stage_meta_path.read_text(encoding="utf-8"))
+            cache_valid = isinstance(sm, dict) and sm.get("stage_version") == STAGE_VERSION
+        except (OSError, ValueError):
+            cache_valid = False
+
+    if cache_valid:
         text = txt_path.read_text(encoding="utf-8")
         meta = json.loads(meta_path.read_text(encoding="utf-8"))
     else:
         # Fetch XML + converted text from canonical PMC mirror / Europe PMC source
         xml_bytes, text, ids, source, cc_urls, licence_code = _fetch_article_xml_and_text(pmcid)
         meta = _extract_xml_metadata(pmcid, xml_bytes, ids, source, cc_urls, licence_code)
-        txt_path.write_text(text, encoding="utf-8")
-        meta_path.write_text(json.dumps(meta, indent=2, ensure_ascii=False), encoding="utf-8")
+        _atomic_write_text(txt_path, text)
+        _atomic_write_text(meta_path, json.dumps(meta, indent=2, ensure_ascii=False))
+        _atomic_write_text(
+            stage_meta_path,
+            json.dumps(
+                {"stage_version": STAGE_VERSION, "pmcid": pmcid, "source": meta.get("source")},
+                indent=2,
+            ),
+        )
 
     digest = a4b_digest.build_curate_digest(pmcid, text, paper_meta=meta)
     word_count, _stat_sents = count_paper_words_and_result_stats(text)
-    (stage / "digest.txt").write_text(digest["digest_text"], encoding="utf-8")
-    (stage / "sentences.json").write_text(json.dumps(digest["sentences"], ensure_ascii=False), encoding="utf-8")
-    (stage / "paper_map.json").write_text(json.dumps(digest["paper_map"], indent=2), encoding="utf-8")
+    _atomic_write_text(stage / "digest.txt", digest["digest_text"])
+    _atomic_write_text(stage / "sentences.json", json.dumps(digest["sentences"], ensure_ascii=False))
+    _atomic_write_text(stage / "paper_map.json", json.dumps(digest["paper_map"], indent=2))
 
     return {
         "pmcid": pmcid,
@@ -168,6 +214,10 @@ def cmd_check_a4b(args: argparse.Namespace) -> int:
     else:
         print(f"STATUS: {rep['status']}  a4b={rep.get('a4b_version')}  registry={rep.get('registry_version')}  "
               f"index_ready={rep.get('registry_index_ready')}")
+        if rep.get("schema_sha256"):
+            print(f"  schema_sha256={len(rep['schema_sha256'])} pinned file(s)")
+        for d in rep.get("schema_diffs") or []:
+            print(f"  SCHEMA_DIFF: {d}")
         for d in rep.get("diffs") or []:
             print(f"  DIFF: {d}")
     return 0 if rep["ok"] and rep.get("registry_index_ready") else 1
@@ -228,9 +278,10 @@ def cmd_review_prep(args: argparse.Namespace) -> int:
     pdir = Path(args.paper_dir) if args.paper_dir else (repo / "papers" / args.pmcid[:7] / args.pmcid)
     staged = stage_paper_external(args.pmcid, cache_dir=Path(args.cache_dir) if args.cache_dir else None, cfg=cfg)
     rid = int(args.reviewer_id or cfg.get("github_user_id") or 1)
-    pkt = a4b_digest.build_review_packet(pdir, rid, staged["paper_text"])
+    resolver = a4b_builder.RegistryResolver(repo)
+    pkt = a4b_digest.build_review_packet(pdir, rid, staged["paper_text"], paper_meta=staged["meta"], resolver=resolver)
     out_p = Path(staged["stage_dir"]) / f"review_packet_{rid}.txt"
-    out_p.write_text(pkt["packet_text"], encoding="utf-8")
+    _atomic_write_text(out_p, pkt["packet_text"])
     print(json.dumps({
         "pmcid": args.pmcid,
         "reviewer_id": rid,
@@ -245,11 +296,21 @@ def cmd_review_prep(args: argparse.Namespace) -> int:
 def cmd_review_build(args: argparse.Namespace) -> int:
     cfg = a4b_env.load_config(args.config)
     repo = a4b_env.resolve_repo_dir(cfg)
+    raw_reviewer = str(args.reviewer or cfg.get("github_login") or "").strip()
+    raw_uid = int(args.reviewer_id or cfg.get("github_user_id") or 0)
+    if not args.dry_run:
+        if not raw_reviewer or raw_reviewer in ("your-github-login", "reviewer"):
+            print(json.dumps({"passed": False, "problems": ["Set a real github_login (or --reviewer) or pass --dry-run."]}, indent=2))
+            return 2
+        if raw_uid <= 0:
+            print(json.dumps({"passed": False, "problems": ["Set a real numeric github_user_id (or --reviewer-id) or pass --dry-run."]}, indent=2))
+            return 2
     pdir = Path(args.paper_dir) if args.paper_dir else (repo / "papers" / args.pmcid[:7] / args.pmcid)
     staged = stage_paper_external(args.pmcid, cache_dir=Path(args.cache_dir) if args.cache_dir else None, cfg=cfg)
-    rid = int(args.reviewer_id or cfg.get("github_user_id") or 1)
-    reviewer = args.reviewer or cfg.get("github_login") or "reviewer"
-    pkt = a4b_digest.build_review_packet(pdir, rid, staged["paper_text"])
+    rid = raw_uid or 1
+    reviewer = raw_reviewer or "reviewer"
+    resolver = a4b_builder.RegistryResolver(repo)
+    pkt = a4b_digest.build_review_packet(pdir, rid, staged["paper_text"], paper_meta=staged["meta"], resolver=resolver)
     draft = json.loads(Path(args.draft).read_text(encoding="utf-8"))
     doc, build_probs = a4b_builder.compile_review_draft(
         pdir,
@@ -306,12 +367,20 @@ def cmd_check_local(args: argparse.Namespace) -> int:
         except local_llm.LocalServerError:
             served = []
     files_ok = (gguf_info["gguf_exists"] is not False) and (gguf_info["draft_gguf_exists"] is not False)
+    model_arg_present = bool(gguf_info["gguf_path"])
+    model_served_match = (not up) or (not s["model"]) or (s["model"] in served)
+    ready = bool(
+        (up and model_served_match)
+        or (not up and argv and not argv_err and model_arg_present and files_ok)
+    )
     rep = {
         "backend": args.backend,
         "base_url": s["base_url"],
         "server_up": up,
         "served_models": served,
         "configured_model": s["model"],
+        "model_served_match": model_served_match,
+        "model_arg_present": model_arg_present,
         "effort": s["effort"],
         "lmstudio_llama_server": llama_bin,
         "launch_argv": argv,
@@ -321,7 +390,7 @@ def cmd_check_local(args: argparse.Namespace) -> int:
         "missing_shards": gguf_info["missing_shards"],
         "draft_gguf_path": gguf_info["draft_gguf_path"],
         "draft_gguf_exists": gguf_info["draft_gguf_exists"],
-        "ready": bool((up or (argv and not argv_err and files_ok))),
+        "ready": ready,
     }
     print(json.dumps(rep, indent=2))
     return 0 if rep["ready"] else 1
@@ -392,6 +461,7 @@ def main(argv: list[str] | None = None) -> int:
     p_rb.add_argument("--reviewer", default="")
     p_rb.add_argument("--reviewer-id", type=int, default=0)
     p_rb.add_argument("--model", default="")
+    p_rb.add_argument("--dry-run", action="store_true")
 
     p_rr = sub.add_parser("rerun")
     p_rr.add_argument("pmcid")

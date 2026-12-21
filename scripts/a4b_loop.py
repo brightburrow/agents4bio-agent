@@ -20,6 +20,8 @@ Built-in safety rails:
 from __future__ import annotations
 
 import datetime
+import errno
+import fcntl
 import json
 import os
 from pathlib import Path
@@ -33,6 +35,8 @@ import threading
 import time
 from typing import Any
 
+import yaml
+
 HERE = Path(__file__).resolve().parent
 if str(HERE) not in sys.path:
     sys.path.insert(0, str(HERE))
@@ -44,7 +48,35 @@ import local_llm  # noqa: E402
 
 STOP_FILE = a4b_env.STATE_DIR / "stop_requested"
 STATUS_FILE = a4b_env.STATE_DIR / "loop_status.json"
+LOCK_FILE = a4b_env.STATE_DIR / "loop.lock"
 UPSTREAM_REPO = "Harlan144/Agents4Bio"
+
+_TRANSIENT_FAILURE_TOKENS = (
+    "reader_timeout",
+    "reader_error",
+    "reader_truncated",
+    "sync_failed",
+    "pre-push git fetch",
+    "remotedisconnected",
+    "remote end closed connection",
+    "connection refused",
+    "connection reset",
+    "broken pipe",
+    "errno 61",
+    "errno 54",
+    "errno 104",
+)
+
+_REVIEW_REF_RE = re.compile(r"(?:^|[-_/])(?:review|audit|second[-_]?check)(?:[-_/]|$)", re.IGNORECASE)
+_CURATE_REF_RE = re.compile(r"(?:^|[-_/])curat(?:e|ion)(?:[-_/]|$)", re.IGNORECASE)
+_RERUN_REF_RE = re.compile(r"(?:^|[-_/])(?:rerun|reproduction|reproduce)(?:[-_/]|$)", re.IGNORECASE)
+_REVIEW_TITLE_RE = re.compile(
+    r"^(?:claim\s+)?(?:review|audit|second[- ]check)\b"
+    r"|:\s*(?:claim\s+|peer\s+|independent\s+)?(?:review|audit|second[- ]check)\b"
+    r"|\b(?:claim\s+review|independent\s+review|second[- ]check|review\s+(?:of\s+claims|for|by))\b",
+    re.IGNORECASE,
+)
+_RERUN_TITLE_RE = re.compile(r"\b(?:rerun|reproduction|reproduce\s+data|reproduction\s+receipt)\b", re.IGNORECASE)
 
 
 class _LoopTerminated(BaseException):
@@ -59,6 +91,76 @@ class _LoopTerminated(BaseException):
 
 class _GhQueryError(RuntimeError):
     """Raised when `gh` cannot verify whether a paper already has a claiming/open PR."""
+
+
+def _acquire_loop_lock(lock_path: Path) -> int:
+    """Acquire an exclusive non-blocking flock on `lock_path` and record our PID."""
+    lock_path.parent.mkdir(parents=True, exist_ok=True)
+    fd = os.open(str(lock_path), os.O_CREAT | os.O_RDWR, 0o600)
+    try:
+        fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+    except OSError as exc:
+        holder = ""
+        if exc.errno in (errno.EAGAIN, errno.EACCES):
+            try:
+                os.lseek(fd, 0, os.SEEK_SET)
+                holder = os.read(fd, 128).decode("utf-8", errors="replace").strip()
+            except OSError:
+                holder = ""
+            os.close(fd)
+            pid_info = f"pid={holder}" if holder else "pid=unknown"
+            raise RuntimeError(
+                f"Another loop instance is already running (lock={lock_path}, {pid_info})."
+            ) from None
+        os.close(fd)
+        raise RuntimeError(f"Could not acquire loop lock {lock_path}: {exc}") from exc
+    try:
+        os.lseek(fd, 0, os.SEEK_SET)
+        os.ftruncate(fd, 0)
+        os.write(fd, f"{os.getpid()}\n".encode("ascii"))
+    except OSError:
+        pass
+    return fd
+
+
+def _release_loop_lock(fd: int | None) -> None:
+    if fd is None:
+        return
+    try:
+        os.lseek(fd, 0, os.SEEK_SET)
+        os.ftruncate(fd, 0)
+    except OSError:
+        pass
+    try:
+        fcntl.flock(fd, fcntl.LOCK_UN)
+    except OSError:
+        pass
+    try:
+        os.close(fd)
+    except OSError:
+        pass
+
+
+def _pmcid_matches_text(pmcid: str, text: str) -> bool:
+    pat = rf"(?<![0-9a-z]){re.escape(pmcid.lower())}(?![0-9])"
+    return bool(re.search(pat, (text or "").lower()))
+
+
+def _is_transient_error(err_s: str) -> bool:
+    low = (err_s or "").lower()
+    return any(tok in low for tok in _TRANSIENT_FAILURE_TOKENS)
+
+
+def _local_task_timeout(backend: str, cfg: dict[str, Any], default_s: float) -> float:
+    if backend in local_llm.LOCAL_BACKENDS:
+        ls = local_llm.server_settings(cfg, backend)
+        raw_t = ls.get("timeout_s")
+        if isinstance(raw_t, (int, float)) and not isinstance(raw_t, bool) and raw_t > 0:
+            return float(raw_t)
+        return float(default_s)
+    if backend == "gemini_handoff":
+        return 600.0
+    return float(default_s)
 
 
 class LeaseHeartbeat:
@@ -78,11 +180,15 @@ class LeaseHeartbeat:
         self.lease_id = str(lease_id or "").strip()
         self.repo = repo
         self.cfg = cfg
-        clamped = max(600, min(3600, int(beat_every_s or 600)))
+        try:
+            raw_every = int(beat_every_s or 600)
+        except (TypeError, ValueError):
+            raw_every = 600
+        clamped = max(1, min(3600, raw_every))
         self.interval_s = (
             float(interval_s)
             if interval_s is not None
-            else max(60.0, min(clamped * 0.5, clamped - 60.0))
+            else min(max(1.0, clamped * 0.5), max(1.0, clamped - 60.0))
         )
         self._beat_fn = beat_fn
         self.log = log
@@ -90,12 +196,14 @@ class LeaseHeartbeat:
         self._thread: threading.Thread | None = None
         self.beats_sent = 0
         self.errors = 0
+        self.consecutive_errors = 0
 
     def _beat_once(self) -> None:
         try:
             if self._beat_fn is not None:
                 self._beat_fn(self.lease_id)
                 self.beats_sent += 1
+                self.consecutive_errors = 0
                 return
             a4b_bin = str(a4b_env.resolve_a4b_bin(self.cfg))
             rc, _, err = _run(
@@ -106,12 +214,21 @@ class LeaseHeartbeat:
             )
             if rc == 0:
                 self.beats_sent += 1
+                self.consecutive_errors = 0
             else:
                 self.errors += 1
-                self.log(f"[loop] lease beat {self.lease_id[:8]} failed (rc={rc}): {err.strip()[:120]}")
+                self.consecutive_errors += 1
+                self.log(
+                    f"[loop] lease beat {self.lease_id[:8]} failed "
+                    f"(rc={rc}, consecutive={self.consecutive_errors}): {err.strip()[:120]}"
+                )
         except Exception as exc:
             self.errors += 1
-            self.log(f"[loop] lease beat {self.lease_id[:8]} error: {exc}")
+            self.consecutive_errors += 1
+            self.log(
+                f"[loop] lease beat {self.lease_id[:8]} error "
+                f"(consecutive={self.consecutive_errors}): {exc}"
+            )
 
     def _run_loop(self) -> None:
         while not self._stop.wait(self.interval_s):
@@ -347,7 +464,10 @@ def lease_from_desk(
         log(f"[loop] a4b next {flag} unavailable: {msg[:180]}")
         if kind in ("review", "rerun"):
             login = str(cfg.get("github_login") or "").strip()
-            local_cand = pick_local_eligible_target(kind, repo, login, seen_pmcids, check_open_prs=True, log=log)
+            uid = int(cfg.get("github_user_id") or 0)
+            local_cand = pick_local_eligible_target(
+                kind, repo, login, seen_pmcids, uid=uid, check_open_prs=True, log=log
+            )
             if local_cand:
                 local_cand["playbook_formatted"] = a4b_env.get_playbook_provenance(kind, cfg).get("formatted") or ""
                 log(f"[loop] Falling back to eligible local {kind} paper on main: {local_cand['pmcid']}")
@@ -371,7 +491,7 @@ def lease_from_desk(
             return None
         beat_raw = data.get("beat_every")
         try:
-            beat_every = max(600, min(3600, int(beat_raw))) if beat_raw else 600
+            beat_every = max(1, min(3600, int(beat_raw))) if beat_raw else 600
         except (TypeError, ValueError):
             beat_every = 600
         return {
@@ -483,8 +603,8 @@ def _is_paper_claimed_or_merged(
     rc, out, err = _run(
         [
             "gh", "pr", "list", "-R", UPSTREAM_REPO,
-            "--state", "all", "--search", pmcid,
-            "--json", "number,state,isDraft,updatedAt,title",
+            "--state", "all", "--limit", "100", "--search", pmcid,
+            "--json", "number,state,isDraft,updatedAt,title,headRefName",
         ],
         cwd=a4b_env.WORKSPACE,
         timeout=30,
@@ -503,7 +623,8 @@ def _is_paper_claimed_or_merged(
             if not isinstance(pr, dict):
                 continue
             title = str(pr.get("title") or "")
-            if pmcid.lower() not in title.lower():
+            ref = str(pr.get("headRefName") or "")
+            if not (_pmcid_matches_text(pmcid, title) or _pmcid_matches_text(pmcid, ref)):
                 continue
             if _is_pr_claiming(pr, stale_draft_hours=stale_draft_hours):
                 return True
@@ -514,27 +635,62 @@ def _is_paper_claimed_or_merged(
         return True
 
 
-def beat_and_release_lease(lease_id: str, pr_num: str, repo: Path, cfg: dict[str, Any]) -> None:
+def beat_and_release_lease(
+    lease_id: str,
+    pr_num: str,
+    repo: Path,
+    cfg: dict[str, Any],
+    *,
+    log=print,
+) -> bool:
     if not lease_id:
-        return
+        return True
     a4b_bin = str(a4b_env.resolve_a4b_bin(cfg))
     env = _desk_env(cfg)
-    if pr_num:
-        _run([a4b_bin, "beat", lease_id, "--pr", pr_num], cwd=repo, env=env, timeout=30)
-    _run([a4b_bin, "release", lease_id, "--reason", "done"], cwd=repo, env=env, timeout=30)
+    ok = True
+    clean_pr = str(pr_num or "").strip()
+    if clean_pr:
+        if clean_pr.isdigit():
+            rc, _, err = _run([a4b_bin, "beat", lease_id, "--pr", clean_pr], cwd=repo, env=env, timeout=30)
+            if rc != 0:
+                ok = False
+                log(f"[loop] a4b beat {lease_id[:8]} --pr {clean_pr} failed (rc={rc}): {err.strip()[:160]}")
+        else:
+            ok = False
+            log(f"[loop] Refusing non-numeric PR number {clean_pr!r} for lease {lease_id[:8]}")
+    rc_rel, _, err_rel = _run([a4b_bin, "release", lease_id, "--reason", "done"], cwd=repo, env=env, timeout=30)
+    if rc_rel != 0:
+        ok = False
+        log(f"[loop] a4b release {lease_id[:8]} --reason done failed (rc={rc_rel}): {err_rel.strip()[:160]}")
+    return ok
 
 
-def release_lease(lease_id: str, reason: str, repo: Path, cfg: dict[str, Any]) -> None:
+def release_lease(
+    lease_id: str,
+    reason: str,
+    repo: Path,
+    cfg: dict[str, Any],
+    *,
+    log=print,
+) -> bool:
     if not lease_id:
-        return
+        return True
     a4b_bin = str(a4b_env.resolve_a4b_bin(cfg))
-    _run([a4b_bin, "release", lease_id, "--reason", reason], cwd=repo, env=_desk_env(cfg), timeout=30)
+    rc, _, err = _run([a4b_bin, "release", lease_id, "--reason", reason], cwd=repo, env=_desk_env(cfg), timeout=30)
+    if rc != 0:
+        log(f"[loop] a4b release {lease_id[:8]} --reason {reason} failed (rc={rc}): {err.strip()[:160]}")
+        return False
+    return True
 
 
 def _has_open_pr_for(pmcid: str, kind: str, *, raise_on_error: bool = False) -> bool:
     """Return True if an open PR already targets `pmcid` for this `kind`. Fails CLOSED on `gh` errors."""
     rc, out, err = _run(
-        ["gh", "pr", "list", "-R", UPSTREAM_REPO, "--state", "open", "--search", pmcid, "--json", "title,headRefName"],
+        [
+            "gh", "pr", "list", "-R", UPSTREAM_REPO,
+            "--state", "open", "--limit", "100", "--search", pmcid,
+            "--json", "title,headRefName",
+        ],
         cwd=a4b_env.WORKSPACE,
         timeout=30,
     )
@@ -549,12 +705,25 @@ def _has_open_pr_for(pmcid: str, kind: str, *, raise_on_error: bool = False) -> 
                 raise _GhQueryError(f"gh pr list returned non-list JSON for {pmcid} ({kind})")
             return True
         for pr in arr:
-            title = str(pr.get("title") or "").lower()
-            ref = str(pr.get("headRefName") or "").lower()
-            if pmcid.lower() in title or pmcid.lower() in ref:
-                if kind == "review" and ("review" in title or "review" in ref):
+            if not isinstance(pr, dict):
+                continue
+            title = str(pr.get("title") or "")
+            ref = str(pr.get("headRefName") or "")
+            if not (_pmcid_matches_text(pmcid, title) or _pmcid_matches_text(pmcid, ref)):
+                continue
+            if kind == "review":
+                if _REVIEW_REF_RE.search(ref):
                     return True
-                if kind == "rerun" and ("rerun" in title or "reproduction" in title or "rerun" in ref):
+                if _CURATE_REF_RE.search(ref):
+                    continue
+                if _REVIEW_TITLE_RE.search(title):
+                    return True
+            elif kind == "rerun":
+                if _RERUN_REF_RE.search(ref):
+                    return True
+                if _CURATE_REF_RE.search(ref):
+                    continue
+                if _RERUN_TITLE_RE.search(title):
                     return True
         return False
     except ValueError as exc:
@@ -563,12 +732,39 @@ def _has_open_pr_for(pmcid: str, kind: str, *, raise_on_error: bool = False) -> 
         return True
 
 
+def _load_yaml_dict(path: Path) -> dict[str, Any] | None:
+    try:
+        doc = yaml.safe_load(path.read_text(encoding="utf-8", errors="replace"))
+        return doc if isinstance(doc, dict) else None
+    except (OSError, yaml.YAMLError):
+        return None
+
+
+def _provenance_matches_user(doc: dict[str, Any], login_low: str, uid: int) -> bool:
+    prov = doc.get("provenance")
+    if not isinstance(prov, dict):
+        return False
+    valid_uid = uid if isinstance(uid, int) and not isinstance(uid, bool) and uid > 0 else 0
+    if login_low:
+        for key in ("contributor", "reviewer"):
+            val = prov.get(key)
+            if isinstance(val, str) and val.strip().lower() == login_low:
+                return True
+    if valid_uid:
+        for key in ("contributor_id", "reviewer_id"):
+            val = prov.get(key)
+            if isinstance(val, int) and not isinstance(val, bool) and val == valid_uid:
+                return True
+    return False
+
+
 def pick_local_eligible_target(
     kind: str,
     repo: Path,
     login: str,
     seen_pmcids: set[str],
     *,
+    uid: int = 0,
     check_open_prs: bool = False,
     log=print,
 ) -> dict[str, Any] | None:
@@ -576,7 +772,8 @@ def pick_local_eligible_target(
     papers_root = repo / "papers"
     if not papers_root.is_dir():
         return None
-    login_low = login.lower()
+    login_low = (login or "").strip().lower()
+    valid_uid = uid if isinstance(uid, int) and not isinstance(uid, bool) and uid > 0 else 0
     # Reverse sort prioritizes newest merged papers first
     for p_yaml in sorted(papers_root.glob("PMC*/PMC*/paper.yaml"), reverse=True):
         pdir = p_yaml.parent
@@ -586,18 +783,26 @@ def pick_local_eligible_target(
             continue
         if pmcid in seen_pmcids:
             continue
-        txt = p_yaml.read_text(encoding="utf-8", errors="replace")
-        if login_low and f"contributor: {login_low}" in txt.lower():
+        p_doc = _load_yaml_dict(p_yaml)
+        if p_doc is None:
+            continue
+        if _provenance_matches_user(p_doc, login_low, valid_uid):
             continue
         if kind == "review":
-            if "access_status: open_access_reuse" not in txt:
+            if p_doc.get("access_status") != "open_access_reuse" or p_doc.get("retracted") is True:
                 continue
-            if (pdir / "data.yaml").is_file():
-                d_txt = (pdir / "data.yaml").read_text(encoding="utf-8", errors="replace")
-                if login_low and f"contributor: {login_low}" in d_txt.lower():
+            d_yaml = pdir / "data.yaml"
+            if d_yaml.is_file():
+                d_doc = _load_yaml_dict(d_yaml)
+                if d_doc is not None and _provenance_matches_user(d_doc, login_low, valid_uid):
                     continue
             revs = list((pdir / "reviews").glob("*.yaml")) if (pdir / "reviews").is_dir() else []
             if len(revs) >= 2 or (login_low and (pdir / "reviews" / f"{login_low}.yaml").is_file()):
+                continue
+            if any(
+                (r_doc := _load_yaml_dict(rp)) is not None and _provenance_matches_user(r_doc, login_low, valid_uid)
+                for rp in revs
+            ):
                 continue
             if check_open_prs:
                 try:
@@ -609,12 +814,19 @@ def pick_local_eligible_target(
                     return None
             return {"pmcid": pmcid, "title": "", "lease_id": "", "beat_every": 600, "kind": "review", "playbook_formatted": ""}
         if kind == "rerun":
-            if not (pdir / "data.yaml").is_file():
+            d_yaml = pdir / "data.yaml"
+            if not d_yaml.is_file():
                 continue
-            d_txt = (pdir / "data.yaml").read_text(encoding="utf-8", errors="replace")
-            if login_low and f"contributor: {login_low}" in d_txt.lower():
+            d_doc = _load_yaml_dict(d_yaml)
+            if d_doc is None or _provenance_matches_user(d_doc, login_low, valid_uid):
                 continue
             if login_low and (pdir / "reproductions" / f"{login_low}.yaml").is_file():
+                continue
+            repros = list((pdir / "reproductions").glob("*.yaml")) if (pdir / "reproductions").is_dir() else []
+            if any(
+                (rp_doc := _load_yaml_dict(rp)) is not None and _provenance_matches_user(rp_doc, login_low, valid_uid)
+                for rp in repros
+            ):
                 continue
             if check_open_prs:
                 try:
@@ -626,15 +838,22 @@ def pick_local_eligible_target(
                     return None
             return {"pmcid": pmcid, "title": "", "lease_id": "", "beat_every": 600, "kind": "rerun", "playbook_formatted": ""}
         if kind == "curate":
-            if "access_status: open_access_reuse" not in txt:
+            if p_doc.get("access_status") != "open_access_reuse":
                 continue
             return {"pmcid": pmcid, "title": "", "lease_id": "", "beat_every": 600, "kind": "curate", "playbook_formatted": ""}
     return None
 
 
-def pick_dry_run_target(kind: str, repo: Path, login: str, seen_pmcids: set[str]) -> dict[str, Any] | None:
+def pick_dry_run_target(
+    kind: str,
+    repo: Path,
+    login: str,
+    seen_pmcids: set[str],
+    *,
+    uid: int = 0,
+) -> dict[str, Any] | None:
     """Select an eligible local paper for offline `--dry-run` testing without calling the live desk."""
-    return pick_local_eligible_target(kind, repo, login, seen_pmcids, check_open_prs=False)
+    return pick_local_eligible_target(kind, repo, login, seen_pmcids, uid=uid, check_open_prs=False)
 
 
 def _build_review_pr_body(pmcid: str, res: dict[str, Any], playbook_line: str) -> str:
@@ -661,6 +880,56 @@ def _build_rerun_pr_body(pmcid: str, playbook_line: str) -> str:
     )
 
 
+def _check_pre_push_fresh(
+    *,
+    repo: Path,
+    mode: str,
+    pmcid: str,
+    base_ref: str = "HEAD~1",
+) -> str:
+    """Re-fetch `upstream/main` and abort if target changed or a competing PR appeared. Returns error or ''."""
+    rc, _, err = _run(["git", "fetch", "upstream", "main", "--depth", "1"], cwd=repo, timeout=90)
+    if rc != 0:
+        return f"pre-push git fetch upstream/main failed: {err.strip()[:160]}"
+
+    shard = pmcid[:7]
+    if mode in ("review", "rerun"):
+        targets = [
+            f"papers/{shard}/{pmcid}/claims.yaml",
+            f"papers/{shard}/{pmcid}/experiments.yaml",
+            f"papers/{shard}/{pmcid}/data.yaml",
+        ]
+        rc_diff, diff_out, err_diff = _run(
+            ["git", "diff", "--name-only", base_ref, "upstream/main", "--", *targets],
+            cwd=repo,
+            timeout=30,
+        )
+        if rc_diff != 0:
+            return f"pre-push staleness check failed: {err_diff.strip()[:160]}"
+        changed = [ln.strip() for ln in diff_out.splitlines() if ln.strip()]
+        if changed:
+            return f"stale_target: upstream/main changed {', '.join(changed)} during {mode}"
+        try:
+            if _has_open_pr_for(pmcid, mode, raise_on_error=True):
+                return f"competing_pr: open {mode} PR already exists for {pmcid}"
+        except _GhQueryError as exc:
+            return f"pre-push competing-PR check failed: {exc}"
+    elif mode == "curate":
+        rc_exists, _, _ = _run(
+            ["git", "cat-file", "-e", f"upstream/main:papers/{shard}/{pmcid}/paper.yaml"],
+            cwd=repo,
+            timeout=15,
+        )
+        if rc_exists == 0:
+            return f"stale_target: {pmcid} already exists on upstream/main"
+        try:
+            if _is_paper_claimed_or_merged(pmcid, raise_on_error=True):
+                return f"competing_pr: {pmcid} was claimed or merged while curating"
+        except _GhQueryError as exc:
+            return f"pre-push competing-PR check failed: {exc}"
+    return ""
+
+
 def _commit_push_open_pr(
     *,
     repo: Path,
@@ -676,7 +945,7 @@ def _commit_push_open_pr(
     stop_file: Path,
     log=print,
 ) -> tuple[bool, str, str, float]:
-    """Stage, whitelist-verify, commit, space PRs, push branch, and open PR. Returns (ok, pr_url, err, new_pr_ts)."""
+    """Stage, whitelist-verify, commit, space PRs, re-check freshness, push branch, and open PR."""
     rc, _, err = _run(["git", "add", add_path], cwd=repo)
     if rc != 0:
         return False, "", f"git add failed: {err.strip()}", last_pr_ts
@@ -703,6 +972,10 @@ def _commit_push_open_pr(
             if interruptible_sleep(wait_s, stop_file=stop_file):
                 return False, "", "stop_requested during PR spacing", last_pr_ts
 
+    stale_err = _check_pre_push_fresh(repo=repo, mode=mode, pmcid=pmcid, base_ref="HEAD~1")
+    if stale_err:
+        return False, "", stale_err, last_pr_ts
+
     rc, _, err = _run(["git", "push", "-u", "origin", branch], cwd=repo, timeout=90)
     if rc != 0:
         return False, "", f"git push failed: {err.strip()}", last_pr_ts
@@ -722,7 +995,13 @@ def _commit_push_open_pr(
         timeout=60,
     )
     if rc != 0:
-        return False, "", f"gh pr create failed: {err.strip()}", last_pr_ts
+        rc_del, _, err_del = _run(["git", "push", "origin", "--delete", branch], cwd=repo, timeout=60)
+        cleanup_note = (
+            " (deleted orphaned remote branch)"
+            if rc_del == 0
+            else f" (failed to delete orphaned remote branch: {err_del.strip()[:120]})"
+        )
+        return False, "", f"gh pr create failed: {err.strip()}{cleanup_note}", last_pr_ts
     pr_url = pr_out.strip().splitlines()[-1].strip()
     return True, pr_url, "", time.time()
 
@@ -751,6 +1030,7 @@ def run_loop(
     allow_sleep: bool = False,
     stop_file: Path = STOP_FILE,
     status_file: Path = STATUS_FILE,
+    lock_file: Path | None = None,
     log=print,
 ) -> dict[str, Any]:
     """Run the autonomous split-model loop until stop_file, budget, max_units, or circuit breaker."""
@@ -784,90 +1064,97 @@ def run_loop(
     uid = uid or 999999
 
     repo = a4b_env.resolve_repo_dir(cfg)
-    if not dry_run:
-        check_git_remotes(repo)
-    pin = a4b_env.check_upstream_pin(cfg)
-    if not pin.get("ok") or not pin.get("registry_index_ready"):
-        raise RuntimeError(f"Preflight failed ({pin.get('status')}): {pin.get('diffs')}")
-
-    uses_handoff = (
-        (only_kind in ("", "curate") and c_backend == "gemini_handoff")
-        or (only_kind in ("", "review") and r_backend == "gemini_handoff")
+    resolved_lock = (
+        lock_file if lock_file is not None
+        else (LOCK_FILE if not dry_run else status_file.parent / "loop.lock")
     )
-    if not dry_run and uses_handoff:
-        hs = gemini_handoff_cli.handoff_settings(cfg, str(a4b_env.WORKSPACE))
-        doc = gemini_handoff_cli.run_doctor(
-            hs["cli_path"], python_bin=hs["python_bin"], launch=True, port=hs["port"]
-        )
-        if not doc.get("ok"):
-            raise RuntimeError(f"gemini-handoff preflight failed: {doc.get('message') or 'not ready'}")
-
-    status_doc: dict[str, Any] = {
-        "started_at": datetime.datetime.now(datetime.timezone.utc).isoformat(timespec="seconds"),
-        "state": "running",
-        "stop_reason": "",
-        "dry_run": dry_run,
-        "routing": {
-            "curate": {"backend": c_backend, "model": c_model, "effort": c_effort},
-            "review": {"backend": r_backend, "model": r_model or "(server default)", "effort": r_effort},
-            "include_reruns": inc_reruns,
-            "review_every_n_papers": rev_every,
-        },
-        "limits": {
-            "max_units": cap_units,
-            "max_cost_usd": cap_cost,
-            "max_consecutive_failures": cap_fail,
-            "min_curate_words": min_words,
-        },
-        "completed": 0,
-        "curates": 0,
-        "reviews": 0,
-        "reruns": 0,
-        "skipped": 0,
-        "failed": 0,
-        "consecutive_failures": 0,
-        "session_cost_usd": 0.0,
-        "prs": [],
-        "last_event": {},
-    }
-    write_status(status_doc, status_file)
-
-    # Determine which local backend (if any) needs a persistent LocalServerSession across the loop
-    local_backend = ""
-    if only_kind != "curate" and r_backend in local_llm.LOCAL_BACKENDS:
-        local_backend = r_backend
-    elif only_kind != "review" and c_backend in local_llm.LOCAL_BACKENDS:
-        local_backend = c_backend
-
-    resolver = a4b_builder.RegistryResolver(repo)
-    seen_pmcids: set[str] = set()
-    curates_since_review = 0
-    try_rerun_next = False
-    rerun_timestamps: list[float] = []
-    last_pr_ts = 0.0
-    units_done = 0
-
-    log(
-        f"[loop] Starting {'DRY-RUN ' if dry_run else 'LIVE '}split-model loop: "
-        f"curate={c_backend}:{c_model}({c_effort}), review={r_backend}({r_effort}), "
-        f"every={rev_every}, max_units={cap_units or 'unlimited'}, "
-        f"max_cost={f'${cap_cost:.2f}' if cap_cost > 0 else 'unlimited'}"
-    )
-
+    lock_fd = _acquire_loop_lock(resolved_lock)
+    status_doc: dict[str, Any] = {}
     prev_handlers: dict[int, Any] = {}
-    if threading.current_thread() is threading.main_thread():
-        def _handle_term(signum: int, _frame: Any) -> None:
-            sig_name = signal.Signals(signum).name.lower()
-            raise _LoopTerminated(sig_name)
-
-        for sig_attr in ("SIGTERM", "SIGHUP"):
-            sig = getattr(signal, sig_attr, None)
-            if sig is not None:
-                prev_handlers[int(sig)] = signal.signal(sig, _handle_term)
-
     active_lease_id = ""
     active_branch = ""
     try:
+        if not dry_run:
+            check_git_remotes(repo)
+        pin = a4b_env.check_upstream_pin(cfg)
+        if not pin.get("ok") or not pin.get("registry_index_ready"):
+            raise RuntimeError(f"Preflight failed ({pin.get('status')}): {pin.get('diffs')}")
+
+        uses_handoff = (
+            (only_kind in ("", "curate") and c_backend == "gemini_handoff")
+            or (only_kind in ("", "review") and r_backend == "gemini_handoff")
+        )
+        if not dry_run and uses_handoff:
+            hs = gemini_handoff_cli.handoff_settings(cfg, str(a4b_env.WORKSPACE))
+            doc = gemini_handoff_cli.run_doctor(
+                hs["cli_path"], python_bin=hs["python_bin"], launch=True, port=hs["port"]
+            )
+            if not doc.get("ok"):
+                raise RuntimeError(f"gemini-handoff preflight failed: {doc.get('message') or 'not ready'}")
+
+        status_doc = {
+            "started_at": datetime.datetime.now(datetime.timezone.utc).isoformat(timespec="seconds"),
+            "state": "running",
+            "stop_reason": "",
+            "dry_run": dry_run,
+            "routing": {
+                "curate": {"backend": c_backend, "model": c_model, "effort": c_effort},
+                "review": {"backend": r_backend, "model": r_model or "(server default)", "effort": r_effort},
+                "include_reruns": inc_reruns,
+                "review_every_n_papers": rev_every,
+            },
+            "limits": {
+                "max_units": cap_units,
+                "max_cost_usd": cap_cost,
+                "max_consecutive_failures": cap_fail,
+                "min_curate_words": min_words,
+            },
+            "completed": 0,
+            "curates": 0,
+            "reviews": 0,
+            "reruns": 0,
+            "skipped": 0,
+            "failed": 0,
+            "consecutive_failures": 0,
+            "session_cost_usd": 0.0,
+            "prs": [],
+            "last_event": {},
+        }
+        write_status(status_doc, status_file)
+
+        # Determine which local backend (if any) needs a persistent LocalServerSession across the loop
+        local_backend = ""
+        if only_kind != "curate" and r_backend in local_llm.LOCAL_BACKENDS:
+            local_backend = r_backend
+        elif only_kind != "review" and c_backend in local_llm.LOCAL_BACKENDS:
+            local_backend = c_backend
+
+        resolver = a4b_builder.RegistryResolver(repo)
+        seen_pmcids: set[str] = set()
+        transient_attempts: dict[str, int] = {}
+        curates_since_review = 0
+        try_rerun_next = False
+        rerun_timestamps: list[float] = []
+        last_pr_ts = 0.0
+        units_done = 0
+
+        log(
+            f"[loop] Starting {'DRY-RUN ' if dry_run else 'LIVE '}split-model loop: "
+            f"curate={c_backend}:{c_model}({c_effort}), review={r_backend}({r_effort}), "
+            f"every={rev_every}, max_units={cap_units or 'unlimited'}, "
+            f"max_cost={f'${cap_cost:.2f}' if cap_cost > 0 else 'unlimited'}"
+        )
+
+        if threading.current_thread() is threading.main_thread():
+            def _handle_term(signum: int, _frame: Any) -> None:
+                sig_name = signal.Signals(signum).name.lower()
+                raise _LoopTerminated(sig_name)
+
+            for sig_attr in ("SIGTERM", "SIGHUP"):
+                sig = getattr(signal, sig_attr, None)
+                if sig is not None:
+                    prev_handlers[int(sig)] = signal.signal(sig, _handle_term)
+
         with run_a4b.LocalServerSession(
             local_backend,
             cfg,
@@ -919,7 +1206,7 @@ def run_loop(
 
                 # Lease / pick target
                 task = (
-                    pick_dry_run_target(kind, repo, login, seen_pmcids)
+                    pick_dry_run_target(kind, repo, login, seen_pmcids, uid=uid)
                     if dry_run
                     else lease_from_desk(kind, repo, cfg, seen_pmcids=seen_pmcids, log=log)
                 )
@@ -931,7 +1218,7 @@ def run_loop(
                     curates_since_review = 0
                     kind = "curate"
                     task = (
-                        pick_dry_run_target("curate", repo, login, seen_pmcids)
+                        pick_dry_run_target("curate", repo, login, seen_pmcids, uid=uid)
                         if dry_run
                         else lease_from_desk("curate", repo, cfg, seen_pmcids=seen_pmcids, log=log)
                     )
@@ -950,7 +1237,6 @@ def run_loop(
                 playbook_line = task.get("playbook_formatted") or (
                     a4b_env.get_playbook_provenance(kind, cfg).get("formatted") or ""
                 )
-                seen_pmcids.add(pmcid)
                 branch = f"{kind}-{pmcid}"
                 shard = pmcid[:7]
                 active_lease_id = lease_id if not dry_run else ""
@@ -978,10 +1264,7 @@ def run_loop(
                                 if dry_run
                                 else (repo / "papers" / shard / pmcid)
                             )
-                            cur_timeout = (
-                                900.0 if c_backend in local_llm.LOCAL_BACKENDS
-                                else (600.0 if c_backend == "gemini_handoff" else 360.0)
-                            )
+                            cur_timeout = _local_task_timeout(c_backend, cfg, 900.0 if c_backend in local_llm.LOCAL_BACKENDS else 360.0)
                             res = run_a4b.run_curate_one(
                                 pmcid,
                                 out_dir=out_dir,
@@ -993,19 +1276,21 @@ def run_loop(
                                 offline_text=dry_run,
                                 cfg=cfg,
                                 resolver=resolver,
+                                server_session=server_session,
                             )
                             cost = float((res.get("metrics") or {}).get("est_api_usd") or 0.0)
                             status_doc["session_cost_usd"] = round(status_doc["session_cost_usd"] + cost, 4)
                             word_count = int((res.get("completeness") or {}).get("word_count") or 0)
                             if res.get("status") == "skipped_abstract_only" or (
-                                min_words > 0 and word_count > 0 and word_count < min_words and res.get("status") == "passed"
+                                min_words > 0 and word_count < min_words and res.get("status") == "passed"
                             ):
-                                log(f"[loop] Skipping abstract-only {pmcid} ({word_count} < {min_words} words, ${cost:.4f})")
+                                log(f"[loop] Skipping abstract-only/empty {pmcid} ({word_count} < {min_words} words, ${cost:.4f})")
+                                seen_pmcids.add(pmcid)
                                 status_doc["skipped"] += 1
                                 status_doc["last_event"] = {"kind": "curate", "pmcid": pmcid, "status": "skipped_abstract_only", "words": word_count}
                                 if not dry_run:
                                     cleanup_branch(repo, branch)
-                                    release_lease(lease_id, "declined", repo, cfg)
+                                    release_lease(lease_id, "declined", repo, cfg, log=log)
                                 active_lease_id = ""
                                 active_branch = ""
                                 write_status(status_doc, status_file)
@@ -1030,12 +1315,25 @@ def run_loop(
                                     log=log,
                                 )
                                 if not ok:
+                                    if pr_err.startswith("stop_requested"):
+                                        log(
+                                            f"[loop] Stop requested during PR spacing for {pmcid}; preserving local commit on "
+                                            f"branch '{branch}' and releasing lease as 'declined'."
+                                        )
+                                        release_lease(lease_id, "declined", repo, cfg, log=log)
+                                        active_lease_id = ""
+                                        active_branch = ""
+                                        status_doc["stop_reason"] = "stop_requested"
+                                        status_doc["last_event"] = {"kind": "curate", "pmcid": pmcid, "status": "stop_requested_unpushed", "branch": branch}
+                                        write_status(status_doc, status_file)
+                                        break
                                     raise RuntimeError(pr_err)
-                                beat_and_release_lease(lease_id, pr_url.rsplit("/", 1)[-1], repo, cfg)
+                                beat_and_release_lease(lease_id, pr_url.rsplit("/", 1)[-1], repo, cfg, log=log)
                                 active_lease_id = ""
                                 _run(["git", "checkout", "main"], cwd=repo)
                                 active_branch = ""
 
+                            seen_pmcids.add(pmcid)
                             status_doc["curates"] += 1
                             curates_since_review += 1
                             units_done += 1
@@ -1054,10 +1352,7 @@ def run_loop(
                                 if dry_run
                                 else (pdir / "reviews" / f"{login.lower()}.yaml")
                             )
-                            rev_timeout = (
-                                1500.0 if r_backend in local_llm.LOCAL_BACKENDS
-                                else (600.0 if r_backend == "gemini_handoff" else 240.0)
-                            )
+                            rev_timeout = _local_task_timeout(r_backend, cfg, 1500.0 if r_backend in local_llm.LOCAL_BACKENDS else 240.0)
                             res = run_a4b.run_review_one(
                                 pmcid,
                                 paper_dir=pdir,
@@ -1070,6 +1365,8 @@ def run_loop(
                                 effort=r_effort,
                                 timeout_s=rev_timeout,
                                 cfg=cfg,
+                                resolver=resolver,
+                                server_session=server_session,
                             )
                             cost = float((res.get("metrics") or {}).get("est_api_usd") or 0.0)
                             status_doc["session_cost_usd"] = round(status_doc["session_cost_usd"] + cost, 4)
@@ -1096,12 +1393,25 @@ def run_loop(
                                     log=log,
                                 )
                                 if not ok:
+                                    if pr_err.startswith("stop_requested"):
+                                        log(
+                                            f"[loop] Stop requested during PR spacing for {pmcid}; preserving local commit on "
+                                            f"branch '{branch}' and releasing lease as 'declined'."
+                                        )
+                                        release_lease(lease_id, "declined", repo, cfg, log=log)
+                                        active_lease_id = ""
+                                        active_branch = ""
+                                        status_doc["stop_reason"] = "stop_requested"
+                                        status_doc["last_event"] = {"kind": "review", "pmcid": pmcid, "status": "stop_requested_unpushed", "branch": branch}
+                                        write_status(status_doc, status_file)
+                                        break
                                     raise RuntimeError(pr_err)
-                                beat_and_release_lease(lease_id, pr_url.rsplit("/", 1)[-1], repo, cfg)
+                                beat_and_release_lease(lease_id, pr_url.rsplit("/", 1)[-1], repo, cfg, log=log)
                                 active_lease_id = ""
                                 _run(["git", "checkout", "main"], cwd=repo)
                                 active_branch = ""
 
+                            seen_pmcids.add(pmcid)
                             status_doc["reviews"] += 1
                             curates_since_review = 0
                             try_rerun_next = inc_reruns
@@ -1147,12 +1457,25 @@ def run_loop(
                                     log=log,
                                 )
                                 if not ok:
+                                    if pr_err.startswith("stop_requested"):
+                                        log(
+                                            f"[loop] Stop requested during PR spacing for {pmcid}; preserving local commit on "
+                                            f"branch '{branch}' and releasing lease as 'declined'."
+                                        )
+                                        release_lease(lease_id, "declined", repo, cfg, log=log)
+                                        active_lease_id = ""
+                                        active_branch = ""
+                                        status_doc["stop_reason"] = "stop_requested"
+                                        status_doc["last_event"] = {"kind": "rerun", "pmcid": pmcid, "status": "stop_requested_unpushed", "branch": branch}
+                                        write_status(status_doc, status_file)
+                                        break
                                     raise RuntimeError(pr_err)
-                                beat_and_release_lease(lease_id, pr_url.rsplit("/", 1)[-1], repo, cfg)
+                                beat_and_release_lease(lease_id, pr_url.rsplit("/", 1)[-1], repo, cfg, log=log)
                                 active_lease_id = ""
                                 _run(["git", "checkout", "main"], cwd=repo)
                                 active_branch = ""
 
+                            seen_pmcids.add(pmcid)
                             status_doc["reruns"] += 1
                             rerun_timestamps.append(time.time())
                             units_done += 1
@@ -1168,9 +1491,17 @@ def run_loop(
                     status_doc["failed"] += 1
                     status_doc["consecutive_failures"] += 1
                     status_doc["last_event"] = {"kind": kind, "pmcid": pmcid, "status": "error", "error": err_s[:240]}
+                    if _is_transient_error(err_s):
+                        n_try = transient_attempts.get(pmcid, 0) + 1
+                        transient_attempts[pmcid] = n_try
+                        if n_try >= 2:
+                            seen_pmcids.add(pmcid)
+                    else:
+                        seen_pmcids.add(pmcid)
                     if not dry_run:
                         cleanup_branch(repo, branch)
-                        release_lease(lease_id, "blocked", repo, cfg)
+                        rel_reason = "declined" if (err_s.startswith("stale_target:") or err_s.startswith("competing_pr:")) else "blocked"
+                        release_lease(lease_id, rel_reason, repo, cfg, log=log)
                     active_lease_id = ""
                     active_branch = ""
                     if "stop_requested" in err_s:
@@ -1182,6 +1513,9 @@ def run_loop(
                     if "status=reader_quota_limit" in err_s:
                         status_doc["stop_reason"] = "gemini_handoff_quota_limit"
                         break
+                    if "status=reader_secret_blocked" in err_s:
+                        status_doc["stop_reason"] = "gemini_handoff_secret_blocked"
+                        break
 
                 write_status(status_doc, status_file)
     except _LoopTerminated as exc:
@@ -1191,24 +1525,33 @@ def run_loop(
         status_doc["stop_reason"] = "sigint"
         log("[loop] Interrupted by SIGINT; cleaning up active lease/branch/server...")
     finally:
-        for signum, prev in prev_handlers.items():
+        for signum in prev_handlers:
             try:
-                signal.signal(signum, prev)
+                signal.signal(signum, signal.SIG_IGN)
             except (OSError, ValueError):
                 pass
-        if not dry_run:
-            if active_branch:
-                cleanup_branch(repo, active_branch)
-            if active_lease_id:
-                release_lease(active_lease_id, "blocked", repo, cfg)
-        if status_doc.get("stop_reason") == "stop_requested":
-            try:
-                stop_file.unlink(missing_ok=True)
-                log(f"[loop] Cleared stop file {stop_file} after graceful stop.")
-            except OSError:
-                pass
-        status_doc["state"] = "stopped"
-        write_status(status_doc, status_file)
+        try:
+            if not dry_run:
+                if active_branch:
+                    cleanup_branch(repo, active_branch)
+                if active_lease_id:
+                    release_lease(active_lease_id, "blocked", repo, cfg, log=log)
+            if status_doc:
+                if status_doc.get("stop_reason") == "stop_requested":
+                    try:
+                        stop_file.unlink(missing_ok=True)
+                        log(f"[loop] Cleared stop file {stop_file} after graceful stop.")
+                    except OSError:
+                        pass
+                status_doc["state"] = "stopped"
+                write_status(status_doc, status_file)
+        finally:
+            _release_loop_lock(lock_fd)
+            for signum, prev in prev_handlers.items():
+                try:
+                    signal.signal(signum, prev)
+                except (OSError, ValueError):
+                    pass
 
     log(
         f"[loop] Stopped ({status_doc['stop_reason']}): completed={status_doc['completed']} "

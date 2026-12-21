@@ -120,6 +120,7 @@ class TestLoopAndPin(unittest.TestCase):
 
     def test_dry_run_loop_budget_and_circuit_breaker(self):
         cfg = a4b_env.load_config()
+        pin_ok = {"ok": True, "registry_index_ready": True, "status": "OK", "diffs": []}
         with tempfile.TemporaryDirectory() as td:
             sf = Path(td) / "stop"
             st = Path(td) / "status.json"
@@ -134,7 +135,8 @@ class TestLoopAndPin(unittest.TestCase):
                     "metrics": {"est_api_usd": 0.60},
                 }
 
-            with mock.patch.object(run_a4b, "run_curate_one", side_effect=fake_curate), \
+            with mock.patch.object(a4b_env, "check_upstream_pin", return_value=pin_ok), \
+                 mock.patch.object(run_a4b, "run_curate_one", side_effect=fake_curate), \
                  mock.patch.object(run_a4b, "LocalServerSession") as mock_srv:
                 mock_srv.return_value.__enter__.return_value = None
                 mock_srv.return_value.__exit__.return_value = None
@@ -150,7 +152,8 @@ class TestLoopAndPin(unittest.TestCase):
             def fake_fail(_pmcid, **_kw):
                 return {"status": "reader_error", "check_rc": 1, "last_feedback": "quota", "metrics": {"est_api_usd": 0.0}}
 
-            with mock.patch.object(run_a4b, "run_curate_one", side_effect=fake_fail), \
+            with mock.patch.object(a4b_env, "check_upstream_pin", return_value=pin_ok), \
+                 mock.patch.object(run_a4b, "run_curate_one", side_effect=fake_fail), \
                  mock.patch.object(run_a4b, "LocalServerSession") as mock_srv:
                 mock_srv.return_value.__enter__.return_value = None
                 mock_srv.return_value.__exit__.return_value = None
@@ -217,11 +220,13 @@ class TestLoopAndPin(unittest.TestCase):
 
     def test_stop_file_consumed_on_graceful_stop(self):
         cfg = a4b_env.load_config()
+        pin_ok = {"ok": True, "registry_index_ready": True, "status": "OK", "diffs": []}
         with tempfile.TemporaryDirectory() as td:
             sf = Path(td) / "stop_requested"
             st = Path(td) / "status.json"
             sf.write_text("stop\n", encoding="utf-8")
-            with mock.patch.object(run_a4b, "LocalServerSession") as mock_srv:
+            with mock.patch.object(a4b_env, "check_upstream_pin", return_value=pin_ok), \
+                 mock.patch.object(run_a4b, "LocalServerSession") as mock_srv:
                 mock_srv.return_value.__enter__.return_value = None
                 mock_srv.return_value.__exit__.return_value = None
                 res = a4b_loop.run_loop(
@@ -314,7 +319,7 @@ class TestLoopAndPin(unittest.TestCase):
                      "pmcid": "PMC9000123", "title": "T", "lease_id": "deadbeef1234",
                      "beat_every": 600, "kind": "curate", "playbook_formatted": "curate @ sha",
                  }), \
-                 mock.patch.object(a4b_loop, "release_lease", side_effect=lambda lid, reason, *_a: released.append((lid, reason))), \
+                 mock.patch.object(a4b_loop, "release_lease", side_effect=lambda lid, reason, *_a, **_kw: released.append((lid, reason))), \
                  mock.patch.object(a4b_loop, "cleanup_branch", side_effect=lambda _r, br: cleaned.append(br)), \
                  mock.patch.object(run_a4b, "run_curate_one", side_effect=raise_sigterm), \
                  mock.patch.object(run_a4b, "LocalServerSession", FakeSrvSession):
@@ -382,7 +387,8 @@ class TestLoopAndPin(unittest.TestCase):
             def fake_gate(pmcid, **_kw):
                 calls.append(pmcid)
                 return {"status": "reader_human_gate", "check_rc": 1, "last_feedback": "CAPTCHA required", "metrics": {"est_api_usd": 0.0}}
-            with mock.patch.object(run_a4b, "run_curate_one", side_effect=fake_gate), \
+            with mock.patch.object(a4b_env, "check_upstream_pin", return_value=pin_ok), \
+                 mock.patch.object(run_a4b, "run_curate_one", side_effect=fake_gate), \
                  mock.patch.object(run_a4b, "LocalServerSession") as mock_srv:
                 mock_srv.return_value.__enter__.return_value = None
                 mock_srv.return_value.__exit__.return_value = None
@@ -392,6 +398,290 @@ class TestLoopAndPin(unittest.TestCase):
                 )
             self.assertEqual(res["stop_reason"], "gemini_handoff_human_gate")
             self.assertEqual(len(calls), 1)
+
+        # 3. Mid-run SECRET_BLOCKED also halts immediately on failure #1
+        with tempfile.TemporaryDirectory() as td:
+            sf = Path(td) / "stop"
+            st = Path(td) / "status.json"
+            calls = []
+            def fake_secret(pmcid, **_kw):
+                calls.append(pmcid)
+                return {"status": "reader_secret_blocked", "check_rc": 1, "last_feedback": "secret detected", "metrics": {"est_api_usd": 0.0}}
+            with mock.patch.object(a4b_env, "check_upstream_pin", return_value=pin_ok), \
+                 mock.patch.object(run_a4b, "run_curate_one", side_effect=fake_secret), \
+                 mock.patch.object(run_a4b, "LocalServerSession") as mock_srv:
+                mock_srv.return_value.__enter__.return_value = None
+                mock_srv.return_value.__exit__.return_value = None
+                res = a4b_loop.run_loop(
+                    cfg=cfg, curate_backend="gemini_handoff", only_kind="curate", max_consecutive_failures=3,
+                    dry_run=True, stop_file=sf, status_file=st, log=lambda _m: None,
+                )
+            self.assertEqual(res["stop_reason"], "gemini_handoff_secret_blocked")
+            self.assertEqual(len(calls), 1)
+
+    def test_loop_lock_rejects_concurrent_instance(self):
+        cfg = {
+            **a4b_env.load_config(),
+            "owner_approved": True,
+            "github_login": "tester",
+            "github_user_id": 12345,
+        }
+        with tempfile.TemporaryDirectory() as td:
+            lf = Path(td) / "loop.lock"
+            sf = Path(td) / "stop"
+            st = Path(td) / "status.json"
+            fd = a4b_loop._acquire_loop_lock(lf)
+            try:
+                with self.assertRaises(RuntimeError) as ctx:
+                    a4b_loop.run_loop(
+                        cfg=cfg, only_kind="curate", dry_run=True,
+                        stop_file=sf, status_file=st, lock_file=lf, log=lambda _m: None,
+                    )
+                self.assertIn("Another loop instance is already running", str(ctx.exception))
+            finally:
+                a4b_loop._release_loop_lock(fd)
+
+    def test_lease_heartbeat_does_not_clamp_short_leases_upward(self):
+        hb_short = a4b_loop.LeaseHeartbeat("lease1234", Path("."), {}, beat_every_s=120, log=lambda _m: None)
+        self.assertEqual(hb_short.interval_s, 60.0)
+        hb_90 = a4b_loop.LeaseHeartbeat("lease1234", Path("."), {}, beat_every_s=90, log=lambda _m: None)
+        self.assertEqual(hb_90.interval_s, 30.0)
+        hb_600 = a4b_loop.LeaseHeartbeat("lease1234", Path("."), {}, beat_every_s=600, log=lambda _m: None)
+        self.assertEqual(hb_600.interval_s, 300.0)
+
+        # Consecutive beat failure tracking
+        logs: list[str] = []
+        with mock.patch.object(a4b_loop, "_run", return_value=(1, "", "desk down")):
+            hb_short._beat_once()
+            hb_short._beat_once()
+        self.assertEqual(hb_short.errors, 2)
+        self.assertEqual(hb_short.consecutive_errors, 2)
+
+        # beat_and_release_lease rejects non-numeric PR number
+        cmds: list[list[str]] = []
+        def fake_run(cmd, **_kw):
+            cmds.append(cmd)
+            return (0, "", "")
+        with mock.patch.object(a4b_loop, "_run", side_effect=fake_run):
+            ok = a4b_loop.beat_and_release_lease("lease1234", "not-a-number", Path("."), {}, log=logs.append)
+        self.assertFalse(ok)
+        self.assertFalse(any("--pr" in c for c in cmds))
+        self.assertTrue(any("release" in c for c in cmds))
+
+    def test_pre_push_staleness_abort_and_orphan_remote_branch_cleanup(self):
+        with tempfile.TemporaryDirectory() as td:
+            repo = Path(td)
+            body = repo / "body.md"
+            body.write_text("body\n", encoding="utf-8")
+
+            # 1. Pre-push aborts if upstream/main modified claims.yaml during review
+            def fake_stale_run(cmd, **_kw):
+                if cmd[:3] == ["git", "add", "papers/PMC9000/PMC9000001/reviews/tester.yaml"]:
+                    return (0, "", "")
+                if cmd[:3] == ["git", "diff", "--cached"]:
+                    return (0, "papers/PMC9000/PMC9000001/reviews/tester.yaml\n", "")
+                if cmd[:2] == ["git", "commit"]:
+                    return (0, "", "")
+                if cmd[:3] == ["git", "fetch", "upstream"]:
+                    return (0, "", "")
+                if cmd[:3] == ["git", "diff", "--name-only"]:
+                    return (0, "papers/PMC9000/PMC9000001/claims.yaml\n", "")
+                raise AssertionError(f"Unexpected command after staleness: {cmd}")
+
+            with mock.patch.object(a4b_loop, "_run", side_effect=fake_stale_run):
+                ok, url, err, _ts = a4b_loop._commit_push_open_pr(
+                    repo=repo, branch="review-PMC9000001", mode="review", pmcid="PMC9000001",
+                    login="tester", title="claim review", body_path=body,
+                    add_path="papers/PMC9000/PMC9000001/reviews/tester.yaml",
+                    last_pr_ts=0.0, pr_spacing_s=0, stop_file=repo / "stop", log=lambda _m: None,
+                )
+            self.assertFalse(ok)
+            self.assertEqual(url, "")
+            self.assertIn("stale_target:", err)
+            self.assertIn("claims.yaml", err)
+
+            # 2. If git push succeeds and gh pr create fails, orphaned remote branch is deleted
+            seen_cmds: list[list[str]] = []
+            def fake_pr_fail(cmd, **_kw):
+                seen_cmds.append(cmd)
+                if cmd[:2] == ["git", "add"] or cmd[:2] == ["git", "commit"] or cmd[:3] == ["git", "fetch", "upstream"]:
+                    return (0, "", "")
+                if cmd[:3] == ["git", "diff", "--cached"]:
+                    return (0, "papers/PMC9000/PMC9000001/reviews/tester.yaml\n", "")
+                if cmd[:3] == ["git", "diff", "--name-only"]:
+                    return (0, "", "")
+                if cmd[:3] == ["gh", "pr", "list"]:
+                    return (0, "[]", "")
+                if cmd[:3] == ["git", "push", "-u"]:
+                    return (0, "", "")
+                if cmd[:3] == ["gh", "pr", "create"]:
+                    return (1, "", "secondary rate limit")
+                if cmd[:4] == ["git", "push", "origin", "--delete"]:
+                    return (0, "", "")
+                return (0, "", "")
+
+            with mock.patch.object(a4b_loop, "_run", side_effect=fake_pr_fail):
+                ok2, _url2, err2, _ts2 = a4b_loop._commit_push_open_pr(
+                    repo=repo, branch="review-PMC9000001", mode="review", pmcid="PMC9000001",
+                    login="tester", title="claim review", body_path=body,
+                    add_path="papers/PMC9000/PMC9000001/reviews/tester.yaml",
+                    last_pr_ts=0.0, pr_spacing_s=0, stop_file=repo / "stop", log=lambda _m: None,
+                )
+            self.assertFalse(ok2)
+            self.assertIn("deleted orphaned remote branch", err2)
+            self.assertTrue(any(c[:4] == ["git", "push", "origin", "--delete"] for c in seen_cmds))
+
+    def test_stop_requested_during_pr_spacing_does_not_fail_or_block_lease(self):
+        cfg = {
+            **a4b_env.load_config(),
+            "owner_approved": True,
+            "github_login": "tester",
+            "github_user_id": 12345,
+        }
+        pin_ok = {"ok": True, "registry_index_ready": True, "status": "OK", "diffs": []}
+        released: list[tuple[str, str]] = []
+        cleaned: list[str] = []
+        with tempfile.TemporaryDirectory() as td:
+            sf = Path(td) / "stop"
+            st = Path(td) / "status.json"
+            body = Path(td) / "pr_body.md"
+            body.write_text("ok\n", encoding="utf-8")
+
+            with mock.patch.object(a4b_loop, "check_git_remotes"), \
+                 mock.patch.object(a4b_env, "check_upstream_pin", return_value=pin_ok), \
+                 mock.patch.object(a4b_loop, "sync_upstream_main", return_value=True), \
+                 mock.patch.object(a4b_loop, "_run", return_value=(0, "", "")), \
+                 mock.patch.object(a4b_loop, "lease_from_desk", return_value={
+                     "pmcid": "PMC9000123", "title": "T", "lease_id": "lease9999",
+                     "beat_every": 600, "kind": "curate", "playbook_formatted": "curate @ sha",
+                 }), \
+                 mock.patch.object(run_a4b, "run_curate_one", return_value={
+                     "status": "passed", "check_rc": 0, "claims_count": 5,
+                     "pr_body_path": str(body), "completeness": {"word_count": 3000},
+                     "metrics": {"est_api_usd": 0.1},
+                 }), \
+                 mock.patch.object(a4b_loop, "_commit_push_open_pr", return_value=(False, "", "stop_requested during PR spacing", 0.0)), \
+                 mock.patch.object(a4b_loop, "release_lease", side_effect=lambda lid, reason, *_a, **_kw: released.append((lid, reason)) or True), \
+                 mock.patch.object(a4b_loop, "cleanup_branch", side_effect=lambda _r, br: cleaned.append(br)), \
+                 mock.patch.object(run_a4b, "LocalServerSession") as mock_srv:
+                mock_srv.return_value.__enter__.return_value = None
+                mock_srv.return_value.__exit__.return_value = None
+                res = a4b_loop.run_loop(
+                    cfg=cfg, curate_backend="agy", only_kind="curate", dry_run=False,
+                    stop_file=sf, status_file=st, lock_file=Path(td) / "loop.lock", log=lambda _m: None,
+                )
+            self.assertEqual(res["stop_reason"], "stop_requested")
+            self.assertEqual(res["failed"], 0)
+            self.assertEqual(res["consecutive_failures"], 0)
+            self.assertEqual(cleaned, [])
+            self.assertEqual(released, [("lease9999", "declined")])
+
+    def test_pick_local_eligible_target_uses_yaml_and_contributor_id(self):
+        with tempfile.TemporaryDirectory() as td:
+            repo = Path(td)
+            # Same numeric contributor_id under a different login -> MUST be skipped
+            p1 = repo / "papers" / "PMC9000" / "PMC9000011"
+            p1.mkdir(parents=True)
+            (p1 / "paper.yaml").write_text(
+                'access_status: "open_access_reuse"\nprovenance:\n  contributor: "oldlogin"\n  contributor_id: 4242\n',
+                encoding="utf-8",
+            )
+            # Prefix-matching login ("brightburrow2") with different id -> MUST remain eligible
+            p2 = repo / "papers" / "PMC9000" / "PMC9000010"
+            p2.mkdir(parents=True)
+            (p2 / "paper.yaml").write_text(
+                'access_status: "open_access_reuse"\nprovenance:\n  contributor: "brightburrow2"\n  contributor_id: 9999\n',
+                encoding="utf-8",
+            )
+            cand = a4b_loop.pick_local_eligible_target(
+                "review", repo, "brightburrow", set(), uid=4242, check_open_prs=False
+            )
+            self.assertIsNotNone(cand)
+            self.assertEqual(cand["pmcid"], "PMC9000010")
+
+            # Existing review matching reviewer_id -> MUST skip
+            (p2 / "reviews").mkdir()
+            (p2 / "reviews" / "oldlogin.yaml").write_text(
+                'provenance:\n  reviewer: "oldlogin"\n  reviewer_id: 4242\n', encoding="utf-8"
+            )
+            self.assertIsNone(
+                a4b_loop.pick_local_eligible_target(
+                    "review", repo, "brightburrow", set(), uid=4242, check_open_prs=False
+                )
+            )
+
+    def test_has_open_pr_for_tight_matching_and_limit_100(self):
+        seen_cmds: list[list[str]] = []
+        prs = [
+            {"title": "PMC1234567: A systematic review of telomere shortening", "headRefName": "curate-PMC1234567"},
+        ]
+        def fake_run(cmd, **_kw):
+            seen_cmds.append(cmd)
+            return (0, json.dumps(prs), "")
+        with mock.patch.object(a4b_loop, "_run", side_effect=fake_run):
+            self.assertFalse(a4b_loop._has_open_pr_for("PMC1234567", "review"))
+        self.assertIn("--limit", seen_cmds[0])
+        self.assertIn("100", seen_cmds[0])
+
+        prs_audit = [
+            {"title": "PMC1234567: independent audit", "headRefName": "alice-PMC1234567"},
+        ]
+        with mock.patch.object(a4b_loop, "_run", return_value=(0, json.dumps(prs_audit), "")):
+            self.assertTrue(a4b_loop._has_open_pr_for("PMC1234567", "review"))
+
+        prs_second_check = [
+            {"title": "PMC1234567: second check", "headRefName": "bob-PMC1234567"},
+        ]
+        with mock.patch.object(a4b_loop, "_run", return_value=(0, json.dumps(prs_second_check), "")):
+            self.assertTrue(a4b_loop._has_open_pr_for("PMC1234567", "review"))
+
+        prs_claimed_ref = [
+            {"number": 10, "state": "OPEN", "isDraft": False, "updatedAt": "2026-12-20T00:00:00Z",
+             "title": "Add paper", "headRefName": "curate-PMC1234567"},
+        ]
+        with mock.patch.object(a4b_loop, "_run", return_value=(0, json.dumps(prs_claimed_ref), "")):
+            self.assertTrue(a4b_loop._is_paper_claimed_or_merged("PMC1234567"))
+
+    def test_transient_failure_retried_before_blacklisting(self):
+        cfg = {
+            **a4b_env.load_config(),
+            "owner_approved": True,
+            "github_login": "tester",
+            "github_user_id": 12345,
+        }
+        pin_ok = {"ok": True, "registry_index_ready": True, "status": "OK", "diffs": []}
+        attempted: list[str] = []
+
+        def fake_curate(pmcid, **_kw):
+            attempted.append(pmcid)
+            if len(attempted) == 1:
+                return {"status": "reader_timeout", "check_rc": 1, "last_feedback": "timed out", "metrics": {"est_api_usd": 0.0}}
+            return {
+                "status": "passed", "check_rc": 0, "claims_count": 3,
+                "completeness": {"word_count": 2000}, "metrics": {"est_api_usd": 0.05},
+            }
+
+        with tempfile.TemporaryDirectory() as td:
+            sf = Path(td) / "stop"
+            st = Path(td) / "status.json"
+            target = {"pmcid": "PMC9000555", "title": "T", "lease_id": "", "beat_every": 600, "kind": "curate", "playbook_formatted": ""}
+            def fake_pick(_kind, _repo, _login, seen_pmcids, **_kw):
+                return None if "PMC9000555" in seen_pmcids else target
+            with mock.patch.object(a4b_env, "check_upstream_pin", return_value=pin_ok), \
+                 mock.patch.object(a4b_loop, "pick_dry_run_target", side_effect=fake_pick), \
+                 mock.patch.object(run_a4b, "run_curate_one", side_effect=fake_curate), \
+                 mock.patch.object(run_a4b, "LocalServerSession") as mock_srv:
+                mock_srv.return_value.__enter__.return_value = None
+                mock_srv.return_value.__exit__.return_value = None
+                res = a4b_loop.run_loop(
+                    cfg=cfg, only_kind="curate", max_units=1, max_consecutive_failures=3,
+                    dry_run=True, stop_file=sf, status_file=st, lock_file=Path(td) / "loop.lock",
+                    log=lambda _m: None,
+                )
+        self.assertEqual(attempted, ["PMC9000555", "PMC9000555"])
+        self.assertEqual(res["stop_reason"], "max_units_reached")
+        self.assertEqual(res["completed"], 1)
+        self.assertEqual(res["consecutive_failures"], 0)
 
 
 if __name__ == "__main__":
