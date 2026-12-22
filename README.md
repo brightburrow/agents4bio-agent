@@ -62,20 +62,20 @@ python3 scripts/helper.py check-local --backend lmstudio
 
 ### Hands-Free Continuous Split-Model Loop (`--mode loop`)
 
-Run indefinitely (or up to a cloud dollar/unit cap) straight from your terminal with zero supervisor tokens — automatically curating with **Gemini 4 Hydrogen (`medium`)** (defaulting to `agy`, with optional **Gemini Web `gemini_handoff`** at `$0` API spend), reviewing every 3rd paper locally at **$0** via **headless LM Studio `llama-server` (`Muse-Glimmer 1.5` `UD-Q4_K_XL` + 4-bit `DFlash-2`, `medium`, `temp=0.0`)**, mixing in 0-token Python data reruns (capped at 5/24h), renewing active desk leases in the background, holding a single-instance `state/loop.lock` (`fcntl.flock`), checking `claims.yaml` staleness before pushing reviews/reruns, spacing PRs by >= 65s, and stopping cleanly on `touch state/stop_requested`, `SIGTERM`, budget limit, human/quota/secret gates, 3 consecutive failures, or real upstream playbook/schema changes:
+Run indefinitely (or up to a cloud dollar/unit cap) straight from your terminal with zero supervisor tokens — automatically curating with **Gemini 4 Hydrogen (`medium`)** (defaulting to `agy`, with optional **Gemini Web `gemini_handoff`** at `$0` API spend), reviewing every 3rd paper locally at **$0** via **headless LM Studio `llama-server` (`Muse-Glimmer 1.5` `UD-Q4_K_XL` + 4-bit `DFlash-2`, `high`, `temp=0.0`, `-c 65536`, `max_tokens: 16384`)**, mixing in 0-token Python data reruns (capped at 5/24h), renewing active desk leases in the background, holding a single-instance `state/loop.lock` (`fcntl.flock`), checking `claims.yaml` staleness before pushing reviews/reruns, spacing PRs by >= 65s, and stopping cleanly on `touch state/stop_requested`, `SIGTERM`, budget limit, human/quota/secret gates, 3 consecutive failures, or real upstream playbook/schema changes:
 
 ```bash
 # Rehearse safely offline first (zero GitHub writes)
 python3 scripts/run_a4b.py --mode loop --dry-run --max-units 2
 
-# Run live continuously with a $5 cloud cap (default: agy Hydrogen Medium curate + local Muse-Glimmer 1.5 medium review + 0-token rerun)
+# Run live continuously with a $5 cloud cap (default: agy Hydrogen Medium curate + local Muse-Glimmer 1.5 high review + 0-token rerun)
 python3 scripts/run_a4b.py --mode loop --max-cost-usd 5.0 --keep-server
 
 # Optional: run curations via Gemini Web handoff ($0 API cost; requires agy-gemini-handoff on macOS)
 python3 scripts/helper.py check-handoff --launch
 python3 scripts/run_a4b.py --mode loop --curate-backend gemini_handoff --curate-model Hydrogen --curate-effort medium --max-cost-usd 0 --keep-server
 
-# Run an unlimited $0 local-only claim review loop (Muse-Glimmer 1.5 medium via headless LM Studio)
+# Run an unlimited $0 local-only claim review loop (Muse-Glimmer 1.5 high via headless LM Studio)
 python3 scripts/run_a4b.py --mode loop --only review --max-cost-usd 0 --keep-server
 
 # Stop gracefully after the current paper/review finishes (in another terminal; auto-clears stop file on exit)
@@ -87,14 +87,14 @@ cat state/loop_status.json && python3 scripts/helper.py stats
 
 ### Running on Local Models (Headless LM Studio `llama-server` — No GUI App)
 
-`scripts/local_llm.py` discovers LM Studio's bundled `llama-server` directly under `~/.lmstudio/extensions/backends/` (picking the newest `llama.cpp` backend by semver on the backend folder name), launches it headlessly in its own process group (recommended: **`unsloth/Muse-Glimmer-1.5-30B-GGUF`**, `Muse-Glimmer-1.5-30B-UD-Q4_K_XL.gguf` [15.69 GB, omit `mmproj`] + `dflash-Muse-Glimmer-1.5-30B-Q4_K_M.gguf` [1.88 GB] with `--spec-type draft-dflash --spec-draft-n-max 7 -ngl all -ngld all --no-mmproj -fa on -kvu -c 32768 -np 1 -b 2048 -ub 512 --cache-ram 4096 --jinja --reasoning-format deepseek --reasoning-effort medium --temp 0.0 --alias muse-glimmer-1.5-q4-dflash2 --host 127.0.0.1 --port 8083`, `max_tokens: 4096`, `temperature: 0.0`, `$0` — matching the `brightburrow/raredx-agent` local setup; note: full multi-claim reviews may need `-c 65536` / `max_tokens: 8192` if `TRUNCATED` is reported on unusually long papers), validates split GGUF shards and optional `-md` draft files before launch, keeps macOS awake with `caffeinate`, detects `finish_reason == "length"` (`TRUNCATED`) and dynamically caps `max_tokens` inside `n_ctx`, reuses an already-running server at `base_url` if healthy, and shuts down only servers it started (unless `--keep-server` is passed). **The LM Studio GUI app is never launched.**
+`scripts/local_llm.py` discovers LM Studio's bundled `llama-server` directly under `~/.lmstudio/extensions/backends/` (picking the newest `llama.cpp` backend by semver on the backend folder name), launches it headlessly in its own process group (recommended: **`unsloth/Muse-Glimmer-1.5-30B-GGUF`**, `Muse-Glimmer-1.5-30B-UD-Q4_K_XL.gguf` [15.69 GB, omit `mmproj`] + `dflash-Muse-Glimmer-1.5-30B-Q4_K_M.gguf` [1.88 GB] with `--spec-type draft-dflash --spec-draft-n-max 7 -ngl all -ngld all --no-mmproj -fa on -kvu -c 65536 -np 1 -b 2048 -ub 512 --cache-ram 4096 --jinja --reasoning-format deepseek --reasoning-effort high --temp 0.0 --alias muse-glimmer-1.5-q4-dflash2 --host 127.0.0.1 --port 8083`, `max_tokens: 16384`, `timeout_s: 1800`, `temperature: 0.0`, `$0` — built on the `brightburrow/raredx-agent` Muse-Glimmer 1.5 stack, tuned to `high` / `-c 65536` / `max_tokens: 16384` for full 10-claim multi-claim reviews), validates split GGUF shards and optional `-md` draft files before launch, keeps macOS awake with `caffeinate`, detects `finish_reason == "length"` (`TRUNCATED`) and dynamically caps `max_tokens` inside `n_ctx`, reuses an already-running server at `base_url` if healthy, and shuts down only servers it started (unless `--keep-server` is passed). **The LM Studio GUI app is never launched.**
 
 ```bash
 # Verify bundled llama-server binary, GGUF path, and endpoint
 python3 scripts/helper.py check-local --backend lmstudio
 
-# Independently review claims locally at $0 (recommended split-routing role for Muse-Glimmer 1.5 medium)
-python3 scripts/run_a4b.py --mode review --pmcid PMC13506373 --backend lmstudio --effort medium --dry-run
+# Independently review claims locally at $0 (recommended split-routing role for Muse-Glimmer 1.5 high)
+python3 scripts/run_a4b.py --mode review --pmcid PMC13506373 --backend lmstudio --effort high --dry-run
 
 # Curate locally via headless LM Studio llama-server (auto-launches if not up; stops after run)
 python3 scripts/run_a4b.py --mode curate --pmcid PMC13849352 --backend lmstudio --effort medium --dry-run

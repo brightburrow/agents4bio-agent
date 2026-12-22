@@ -100,6 +100,15 @@ _RESULTS_STAT_ROW_RE = re.compile(
     r"\b(?:hr|or|rr|auc|r2|r²)\s*[<>=]|95%\s*ci|fold[- ]change|log2\s*fc|\*{1,4}\b|±|\bns\b)"
 )
 
+_METHODS_STAT_SALVAGE_RE = re.compile(
+    r"(?i)(?:statist\w*|p[-_ ]?val(?:ue)?|\bp\s*[<>=≤≥]|t[- ]?test|\banova\b|mann[- ]?whitney|"
+    r"wilcoxon|kruskal|bonferroni|tukey|dunnett|sidak|fisher'?s?\s+exact|chi[- ]?square|"
+    r"log[- ]?rank|kaplan[- ]?meier|cox\s+regression|hazard\s+ratio|\bfdr\b|benjamini|"
+    r"graphpad|\bprism\b|\bspss\b|mean\s*[±]\s*(?:s\.?d\.?|s\.?e\.?m\.?)|"
+    r"(?:biological|independent|technical)\s+(?:replicates?|experiments?)|"
+    r"quantif(?:ied|ication)|densitometr\w*|imagej|\bfiji\b|normalized\s+to)"
+)
+
 _HEADING_RE = re.compile(r"^(#{1,6})\s+(.*)$")
 _RESULTS_TABLE_ROW_CAP = 60
 _RESULTS_TABLE_EXTRA_STAT_CAP = 20
@@ -363,7 +372,8 @@ def build_curate_digest(
 
         # In review mode (or very long papers), skip pure wet-lab reagent/pipeline Methods subsections
         # while keeping organism/species/model/cell-line/statistical/data-availability/ethics/KRT subsections
-        # and ALL Results/Figures/Tables.
+        # and ALL Results/Figures/Tables. Salvage individual stat/replicate/quantification sentences from
+        # otherwise-skipped wet-lab Methods subsections so review never loses assay-level statistical notes.
         if (
             compact_methods
             and in_methods
@@ -372,7 +382,23 @@ def build_curate_digest(
         ):
             has_float = any(it["kind"] == "label" for it in sec["items"])
             if not has_float:
-                skipped_sections.append(hd)
+                salvaged_sents = []
+                heading_raw = None
+                for it in sec["items"]:
+                    if it["kind"] == "heading" and heading_raw is None:
+                        heading_raw = it["raw"]
+                    elif it["kind"] not in ("title", "heading", "label"):
+                        for s_item in it["sents"]:
+                            if _METHODS_STAT_SALVAGE_RE.search(s_item[1]):
+                                salvaged_sents.append(s_item)
+                if salvaged_sents:
+                    if heading_raw:
+                        out_lines.append(_escape_fences(heading_raw))
+                    out_lines.append(_escape_fences(_format_sent_items(salvaged_sents)))
+                    out_lines.append("")
+                    kept_sents += len(salvaged_sents)
+                else:
+                    skipped_sections.append(hd)
                 continue
 
         table_row_run = 0

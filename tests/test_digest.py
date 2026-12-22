@@ -189,6 +189,37 @@ Drug A prolonged survival (HR = 0.55, p = 0.01; Figure 1A).
         self.assertNotIn("Wash tube\tGeneric", dig["digest_text"])
         self.assertIn("table rows omitted", dig["digest_text"])
 
+    def test_compact_methods_salvages_statistical_and_replicate_sentences(self):
+        text = """# Sphere assay study
+
+## Abstract
+
+Knockdown reduced sphere formation (Figure 1A).
+
+## Materials and Methods
+
+### Wash buffer
+
+Mix 10 mL Tris with 990 mL water.
+
+### Tumor Sphere Assay
+
+Single cells were plated in ultra-low attachment plates and incubated for 14 days.
+All assays were performed in three independent biological replicates to ensure statistical reliability.
+Band intensities were quantified using ImageJ and normalized to GAPDH.
+
+## Results
+
+Knockdown decreased sphere counts (Figure 1A).
+"""
+        dig = a4b_digest.build_curate_digest("PMC0000106", text, compact_methods=True)
+        self.assertIn("Wash buffer", dig["skipped_sections"])
+        self.assertNotIn("Mix 10 mL Tris", dig["digest_text"])
+        self.assertNotIn("ultra-low attachment plates", dig["digest_text"])
+        self.assertIn("Tumor Sphere Assay", dig["digest_text"])
+        self.assertIn("three independent biological replicates to ensure statistical reliability", dig["digest_text"])
+        self.assertIn("quantified using ImageJ and normalized to GAPDH", dig["digest_text"])
+
     def test_results_table_with_antibody_not_capped_to_methods_limit(self):
         rows = ["Marker\tGroupA\tGroupB\tP"]
         for i in range(1, 16):

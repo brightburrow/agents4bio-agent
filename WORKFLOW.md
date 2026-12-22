@@ -34,5 +34,5 @@ python3 scripts/a4b_model_compare.py --phase all           # 3-model local vs cl
 
 Per the blinded Gemini 4 Neon (`xhigh`) audit in `docs/RESULTS.md`:
 - **Curation (`curate`):** `--backend agy --model gemini-4-neon --effort low` (highest overall accuracy `90.2/100`, cleanest Format 0.4 ontology/experiment hygiene) or `--model gemini-4-hydrogen --effort medium` (`89.4/100`, `#1` on real 6-fig paper at `93.3/100`, 38% lower cloud cost).
-- **Claim Review (`review`):** `--backend lmstudio --effort medium` (headless `llama-server` serving **`Muse-Glimmer 1.5`** `UD-Q4_K_XL` + 4-bit `DFlash-2`, `--no-mmproj`, `-np 1`, `temp=0.0`, `$0.00` — matching `brightburrow/raredx-agent`; historical Dec 12 Qwen4 `xhigh` benchmark numbers remain in `docs/RESULTS.md`).
+- **Claim Review (`review`):** `--backend lmstudio --effort high` (headless `llama-server` serving **`Muse-Glimmer 1.5`** `UD-Q4_K_XL` + 4-bit `DFlash-2`, `--no-mmproj`, `-c 65536`, `max_tokens: 16384`, `timeout_s: 1800`, `-np 1`, `temp=0.0`, `$0.00` — tuned to `high` for full 10-claim reviews on top of the `brightburrow/raredx-agent` Muse-Glimmer 1.5 stack; historical Dec 12 Qwen4 `xhigh` benchmark numbers remain in `docs/RESULTS.md`).
 - **Stage-1 Data Rerun (`rerun`):** Pure Python deterministic fast path (`0` tokens, `$0.00`; requires `a4b[datasets]`).
