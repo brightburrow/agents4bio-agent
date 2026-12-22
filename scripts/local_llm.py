@@ -53,7 +53,7 @@ DEFAULT_URLS = {k: v["base_url"] for k, v in PRESETS.items()}
 DEFAULT_MAX_TOKENS = 32768
 DEFAULT_LAUNCH_WAIT_S = 1500
 DEFAULT_SERVER_UP_TIMEOUT_S = 10.0
-REQUEST_TIMEOUT_CAP_S = 1500
+REQUEST_TIMEOUT_CAP_S = 3600
 LMSTUDIO_LLAMA_SERVER = "{lmstudio_llama_server}"
 
 _THINK_CLOSED_RE = re.compile(r"<(think|thought)>.*?</\1>", re.DOTALL | re.IGNORECASE)
