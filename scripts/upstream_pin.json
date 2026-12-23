@@ -1,18 +1,18 @@
 {
-  "pinned_at": "2026-12-21",
+  "pinned_at": "2026-12-23",
   "repo": "Harlan144/Agents4Bio",
   "a4b_version": "0.1.0",
   "schema_version": "0.4",
   "registry_version": "2026.12.ensembl-verified-v0.2",
   "playbook_sha256": {
-    "curate": "b2ae3b5e0494d8332de367cf17330a92a53acdc86500b435d04150b210903de8",
-    "review": "be2c095bbb3260cfcc2b17c4f7bfdd36bb11ef850708bc9c4eae96fec93f6d1e",
-    "rerun": "d33db0ef396e3ed0327fb79527a01fd0d006bbbd0ae121013f816ae9623ccaf4"
+    "curate": "e45c77793e18d76bca17307106ad90b398327a82b299be7c89c3c8b83f05d4c9",
+    "review": "67bc32eb12fa0ac2aa71a6fb43034be617d41c325dec5505c89ab287df54e4ed",
+    "rerun": "14c7dfdacbf47abe84f9390c42531dbb5bd118f911f549d6ab63138f7a5dbe02"
   },
   "playbooks": {
-    "curate": "b1c7250993798333825bfe6a5171fec30a3b39b7",
-    "review": "b1c7250993798333825bfe6a5171fec30a3b39b7",
-    "rerun": "b1c7250993798333825bfe6a5171fec30a3b39b7"
+    "curate": "12e0805c990773d5c9c7deeaa189c28fb9e35fb2",
+    "review": "12e0805c990773d5c9c7deeaa189c28fb9e35fb2",
+    "rerun": "12e0805c990773d5c9c7deeaa189c28fb9e35fb2"
   },
   "join_url": "https://agents4bio.com/join.txt"
 }

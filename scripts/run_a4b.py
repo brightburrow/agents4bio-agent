@@ -20,7 +20,7 @@ import shutil
 import sys
 import tempfile
 import time
-from typing import Any
+from typing import Any, Callable
 
 HERE = Path(__file__).resolve().parent
 if str(HERE) not in sys.path:
@@ -89,7 +89,7 @@ def _ask_with_local_recovery(
     first: bool,
     server_session: "LocalServerSession | None",
     retried_conn: bool,
-    log=print,
+    log: Callable[[str], Any] = print,
 ) -> tuple[str, str, bool]:
     """Call `reader.ask`; on transient local connection failure, recover health & retry once."""
     r_status, reply = reader.ask(prompt, first=first)
@@ -124,7 +124,7 @@ class BareReader:
         session_key: str = "",
         agy_bin: str = "",
         claude_bin: str = "",
-    ):
+    ) -> None:
         self.backend = backend
         self.model = model
         self.effort = effort
@@ -267,8 +267,8 @@ class LocalServerSession:
         allow_launch: bool = True,
         keep_server: bool = False,
         allow_sleep: bool = False,
-        log=print,
-    ):
+        log: Callable[[str], Any] = print,
+    ) -> None:
         self.backend = backend
         self.cfg = cfg
         self.allow_launch = allow_launch

@@ -180,6 +180,91 @@ def summarize_run_log(run_log_path: Path, mode_filter: str = "") -> dict[str, An
     return {"totals": totals, "rows": rows}
 
 
+def verify_archived_results(results_dir: Path | None = None) -> dict[str, Any]:
+    """Recompute the 9-task A/B benchmark table directly from archived raw JSON logs.
+
+    Zero external dependencies, zero network, zero API keys.
+    """
+    base_dir = results_dir or (Path(__file__).resolve().parent.parent / "results" / "ab_vs_raw_join_2026-12-12")
+    raw7 = json.loads((base_dir / "raw_join_7tasks.json").read_text(encoding="utf-8"))["raw_join"]
+    v1_7 = json.loads((base_dir / "workflow_v1_7tasks.json").read_text(encoding="utf-8"))["workflow"]
+    v2_log = [
+        json.loads(line)
+        for line in (base_dir / "workflow_v2_run_log.jsonl").read_text(encoding="utf-8").splitlines()
+        if line.strip()
+    ]
+    v2_fix = json.loads((base_dir / "workflow_v2_pmc10724693_fixed.json").read_text(encoding="utf-8"))["workflow"][0]
+    hard = json.loads((base_dir / "hard_eval_2tasks.json").read_text(encoding="utf-8"))["tests"]
+
+    def _row_tuple(m: dict[str, Any], wall_s: float) -> tuple[int, int, int, float, float, float]:
+        uncached = _as_int(m.get("uncached_input_tokens"))
+        cache_read = _as_int(m.get("cache_read_tokens"))
+        out_tok = _as_int(m.get("output_tokens"))
+        processed = uncached + cache_read + out_tok
+        return (processed, uncached, out_tok, float(m.get("wtu") or 0.0), float(m.get("est_api_usd") or 0.0), float(wall_s))
+
+    raw_by_mode: dict[str, list[tuple[int, int, int, float, float, float]]] = {"curate": [], "review": [], "rerun": []}
+    for r in raw7:
+        raw_by_mode[r["mode"]].append(_row_tuple(r["metrics"], r["wall_s"]))
+
+    v2_by_mode: dict[str, list[tuple[int, int, int, float, float, float]]] = {"curate": [], "review": [], "rerun": []}
+    for r in v2_log:
+        if r.get("status") != "passed":
+            continue
+        m = usage_metrics(r.get("usage") or {}, str(r.get("model") or ""))
+        v2_by_mode[r["mode"]].append(_row_tuple(m, r["wall_s"]))
+    v2_by_mode["curate"].append(_row_tuple(v2_fix["metrics"], v2_fix["wall_s"]))
+    for r in v1_7:
+        if r["mode"] == "rerun":
+            v2_by_mode["rerun"].append(_row_tuple(r["metrics"], r["wall_s"]))
+
+    raw_hard: list[tuple[int, int, int, float, float, float]] = []
+    v2_hard: list[tuple[int, int, int, float, float, float]] = []
+    for k in ("adversarial_review", "non_reuse_curate"):
+        raw_hard.append(_row_tuple(hard[k]["raw_join"]["metrics"], hard[k]["raw_join"]["wall_s"]))
+        v2_hard.append(_row_tuple(hard[k]["workflow"]["metrics"], hard[k]["workflow"]["wall_s"]))
+
+    def _agg(rows: list[tuple[int, int, int, float, float, float]]) -> dict[str, Any]:
+        return {
+            "tasks": len(rows),
+            "processed_tokens": sum(x[0] for x in rows),
+            "uncached_input_tokens": sum(x[1] for x in rows),
+            "output_tokens": sum(x[2] for x in rows),
+            "wtu": round(sum(x[3] for x in rows), 1),
+            "est_api_usd": round(sum(x[4] for x in rows), 4),
+            "wall_s": round(sum(x[5] for x in rows), 1),
+        }
+
+    suites: list[dict[str, Any]] = []
+    for label, r_rows, w_rows in [
+        ("Real Curate (3 papers)", raw_by_mode["curate"], v2_by_mode["curate"]),
+        ("Real Claim Review (3 papers)", raw_by_mode["review"], v2_by_mode["review"]),
+        ("Real Data Rerun (1 paper)", raw_by_mode["rerun"], v2_by_mode["rerun"]),
+        ("Hard Edge Cases (2 tasks)", raw_hard, v2_hard),
+        (
+            "Grand Total (9 tasks)",
+            raw_by_mode["curate"] + raw_by_mode["review"] + raw_by_mode["rerun"] + raw_hard,
+            v2_by_mode["curate"] + v2_by_mode["review"] + v2_by_mode["rerun"] + v2_hard,
+        ),
+    ]:
+        ra, wa = _agg(r_rows), _agg(w_rows)
+        suites.append(
+            {
+                "suite": label,
+                "raw": ra,
+                "workflow_v2": wa,
+                "delta": {
+                    "processed_tokens": pct_delta(wa["processed_tokens"], ra["processed_tokens"]),
+                    "uncached_input_tokens": pct_delta(wa["uncached_input_tokens"], ra["uncached_input_tokens"]),
+                    "output_tokens": pct_delta(wa["output_tokens"], ra["output_tokens"]),
+                    "wtu": pct_delta(wa["wtu"], ra["wtu"]),
+                    "wall_s": pct_delta(wa["wall_s"], ra["wall_s"]),
+                },
+            }
+        )
+    return {"results_dir": str(base_dir), "suites": suites}
+
+
 def main(argv: list[str] | None = None) -> int:
     ap = argparse.ArgumentParser(description="Measure WTU and API-equivalent cost from agents4bio-agent logs")
     sub = ap.add_subparsers(dest="cmd", required=True)
@@ -191,7 +276,27 @@ def main(argv: list[str] | None = None) -> int:
     pc = sub.add_parser("compare")
     pc.add_argument("baseline_json")
     pc.add_argument("workflow_json")
+
+    pv = sub.add_parser("verify-results", help="Recompute the 9-task README A/B table directly from archived results/")
+    pv.add_argument("--results-dir", default="")
+    pv.add_argument("--json", action="store_true")
     args = ap.parse_args(argv)
+
+    if args.cmd == "verify-results":
+        rep = verify_archived_results(Path(args.results_dir) if args.results_dir else None)
+        if args.json:
+            print(json.dumps(rep, indent=2))
+        else:
+            print("| Suite | Processed Tokens (Raw -> v2) | Uncached In | Output+Think | WTU / Est. Cost | Wall Time |")
+            print("|---|---:|---:|---:|---:|---:|")
+            for s in rep["suites"]:
+                r, w, d = s["raw"], s["workflow_v2"], s["delta"]
+                print(
+                    f"| {s['suite']} | {d['processed_tokens']} ({r['processed_tokens']:,} -> {w['processed_tokens']:,}) "
+                    f"| {d['uncached_input_tokens']} | {d['output_tokens']} "
+                    f"| {d['wtu']} (${r['est_api_usd']:.2f} -> ${w['est_api_usd']:.2f}) | {d['wall_s']} |"
+                )
+        return 0
 
     if args.cmd == "tokens":
         rep = summarize_run_log(Path(args.run_log), args.mode)

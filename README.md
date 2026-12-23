@@ -4,6 +4,14 @@ A token-efficient, model-switch-safe workspace, deterministic Format 0.4 compile
 
 Runs on **Gemini** ([Google Antigravity](https://antigravity.google) via `agy -p` / `run_workflow`, or **Gemini Web** via `agy-gemini-handoff`), **Claude** ([Claude Code](https://code.claude.com) via `claude -p`), or **local models** ([LM Studio](https://lmstudio.ai) / [MTPLX](https://mtplx.com)).
 
+### 1-Command Quickstart (Offline, Zero API Keys)
+
+Recomputes the exact 9-task A/B benchmark table directly from the archived raw JSON logs under `results/ab_vs_raw_join_2026-12-12/` and runs the offline unit test suite (requires only Python 3.10+ and `pyyaml`; `a4b` SDK integration tests auto-run once `vendor/Agents4Bio` is installed in [Setup](#setup--quick-start)):
+
+```bash
+git clone https://github.com/brightburrow/agents4bio-agent.git && cd agents4bio-agent && python3 scripts/benchmark.py verify-results && python3 -m unittest discover -s tests -v
+```
+
 ---
 
 ## Measured Improvement Over Raw `join.txt`
@@ -17,6 +25,29 @@ Head-to-head offline A/B test on **9 tasks** (7 real merged Agents4Bio papers ac
 | **Real Data Rerun** (1 paper) | **-100.0%** (156K → 0) | **-100.0%** | **-100.0%** | **-100.0%** ($0.14 → $0.00) | +11.9% | **0 LLM tokens**, exact hash `match` (`8 pts`) |
 | **Hard Edge Cases** (2 tasks) | **-95.2%** (1.00M → 48K) | **-85.1%** | **-45.3%** | **-67.5%** ($1.07 → $0.35) | **-61.6%** | **10/10** adversarial review; **0-error** `free_to_read_no_reuse` curation |
 | **Grand Total (9 tasks)** | **-92.8%** (4.96M → 359K) | **-71.7%** | **-33.6%** | **-56.2%** ($5.15 → $2.26) | **-45.3%** | **9/9 passed**, **+81.3% more Agents4Bio points per dollar/WTU** |
+
+Verify every row above deterministically in <0.1s directly from the raw archived logs with `python3 scripts/benchmark.py verify-results`.
+
+---
+
+## Failure-Trace Case Studies (Before vs. After)
+
+### Case Study 1 — Self-Inflicted Repair Loop & Format 0.4 Schema Mismatch (`PMC13664779`, `PMC10724693`)
+
+- **What broke in Workflow v1 / early v2 (archived traces in [`results/ab_vs_raw_join_2026-12-12/`](results/ab_vs_raw_join_2026-12-12/)):**
+  1. In v1 ([`workflow_v1_7tasks.json`](results/ab_vs_raw_join_2026-12-12/workflow_v1_7tasks.json)), `scripts/a4b_builder.py` defaulted missing association comparisons to `two_group` *after* the `differs_between` check. That triggered a self-inflicted `group_difference_as_association` advisory mark on `PMC13664779` and `PMC10724693`, forcing expensive full-draft regenerations across all 25+ claims (`curate` WTU ballooned to **1,198K**).
+  2. In early v2 ([`workflow_v2_run_log.jsonl`](results/ab_vs_raw_join_2026-12-12/workflow_v2_run_log.jsonl), line 3), `PMC10724693` failed `a4b check-paper` after **3 attempts / 84,614 tokens (`check_rc: 1`)** because the reader emitted `models[].delivery.driver` as a bare string instead of Format 0.4's required `{label: "..."}` object (and `contexts[].cell_line` without `{kind: "cell_line", label: "..."}`).
+- **Compiler & repair-loop fix (`scripts/a4b_builder.py`, `scripts/run_a4b.py`, regression tests in `tests/`):**
+  - Reordered comparison defaults to emit `continuous` on association claims before predicate checks, compiled both string and object forms of `delivery.driver` / `cell_line` deterministically in Python, and replaced full-draft retries with surgical JSON-patch repairs (`apply_curate_patch`).
+- **Before vs. After result:**
+  - `curate` WTU dropped **-63%** from v1 to v2 (**1,198K → 439K WTU**).
+  - `PMC10724693` went from `failed (3 attempts, check_rc=1)` to `passed (2 turns, 0 errors, 0 marks, 8/14 blind-pass gold recall)` ([`workflow_v2_pmc10724693_fixed.json`](results/ab_vs_raw_join_2026-12-12/workflow_v2_pmc10724693_fixed.json)).
+
+### Case Study 2 — Schema-Valid Yet Semantically Wrong Local Curation (`PMC13849352`, Qwen4 35B-A3B)
+
+- **What broke under schema-only verification:** In the 3-model offline benchmark ([`comparison_with_neon_xhigh_audit.json`](results/model_compare_2026-12-12/comparison_with_neon_xhigh_audit.json)), local `Qwen4 35B-A3B (xhigh)` passed `a4b check-paper` on 6-figure paper `PMC13849352` with **0 errors and 0 advisory marks** (after 3 attempts).
+- **What blinded trajectory auditing caught:** An independent blinded `Gemini 4 Neon (xhigh)` audit scored Qwen4's `PMC13849352` curation **58.6 / 100**—catching **2 substantively wrong claims** (`c20` asserting `Smurf1 mediates SMAD1` from schematic Fig. 6 contradicting the authors' conclusion, and `c19` encoding causal CKIP-1 perturbation as associational unphosphorylated `SMAD1` modification), orphaned genetic models `m2–m3`, and vacuous `OBI:0000070` ("assay") padding—while on **claim review**, the exact same `$0` local model ranked **#1 (`98.5 / 100`)** with 100% verdict accuracy (`10/10` adversarial + `8/8` real gold overlap) and explicit prompt-injection flagging.
+- **How the evidence changed the system (`scripts/a4b_loop.py`):** Instead of using one model for every role or trusting `check_rc == 0` alone, we redesigned the production loop around **asymmetric split-model routing**: frontier cloud curation (`Gemini 4 Hydrogen/Neon`) + `$0` headless local claim review (`LM Studio llama-server`) + 0-token Python data reruns.
 
 ---
 

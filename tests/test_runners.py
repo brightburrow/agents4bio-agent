@@ -533,6 +533,12 @@ class TestRunnersAndBenchmark(unittest.TestCase):
         self.assertEqual(rc, 2)
 
     def test_helper_stage_version_invalidation_and_atomic_writes(self):
+        try:
+            import a4b_env
+            a4b_env.ensure_a4b_importable()
+            import a4b.paper_text  # noqa: F401
+        except (ImportError, ModuleNotFoundError):
+            self.skipTest("a4b SDK not installed (install vendor/Agents4Bio to run stage_paper_external test)")
         fake_xml = b"<article/>"
         fake_meta = {"pmcid": "PMC9999777", "title": "T", "access_status": "open_access_reuse", "source": "pmc-mirror"}
         fake_digest = {
@@ -560,6 +566,18 @@ class TestRunnersAndBenchmark(unittest.TestCase):
                 res2 = helper.stage_paper_external("PMC9999777", cache_dir=Path(td), cfg={})
                 self.assertEqual(mock_fetch.call_count, 1)
                 self.assertEqual(res2["paper_text"], "fresh text")
+
+    def test_benchmark_verify_results_matches_readme_table(self):
+        rep = benchmark.verify_archived_results()
+        by_name = {s["suite"]: s for s in rep["suites"]}
+        gt = by_name["Grand Total (9 tasks)"]
+        self.assertEqual(gt["raw"]["processed_tokens"], 4955734)
+        self.assertEqual(gt["workflow_v2"]["processed_tokens"], 358762)
+        self.assertEqual(gt["delta"]["processed_tokens"], "-92.8%")
+        self.assertEqual(gt["delta"]["wtu"], "-56.2%")
+        self.assertEqual(gt["delta"]["wall_s"], "-45.3%")
+        self.assertAlmostEqual(gt["raw"]["est_api_usd"], 5.1525, places=3)
+        self.assertAlmostEqual(gt["workflow_v2"]["est_api_usd"], 2.2575, places=3)
 
 
 if __name__ == "__main__":

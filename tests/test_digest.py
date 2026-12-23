@@ -65,6 +65,14 @@ Supported by Grant 12345.
 
 
 class TestDigest(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls) -> None:
+        try:
+            a4b_env.ensure_a4b_importable()
+            import a4b.grounding  # noqa: F401
+        except (ImportError, ModuleNotFoundError):
+            raise unittest.SkipTest("a4b SDK not installed (install vendor/Agents4Bio to run digest integration tests)")
+
     def test_sentence_table_matches_a4b_split_sentences(self):
         a4b_env.ensure_a4b_importable()
         from a4b.grounding import split_sentences

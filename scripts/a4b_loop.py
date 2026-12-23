@@ -33,7 +33,7 @@ import sys
 import tempfile
 import threading
 import time
-from typing import Any
+from typing import Any, Callable
 
 import yaml
 
@@ -84,7 +84,7 @@ class _LoopTerminated(BaseException):
 
     _force_stop_server = True
 
-    def __init__(self, sig_name: str):
+    def __init__(self, sig_name: str) -> None:
         super().__init__(f"terminated by {sig_name}")
         self.sig_name = sig_name
 
@@ -174,9 +174,9 @@ class LeaseHeartbeat:
         *,
         beat_every_s: int = 600,
         interval_s: float | None = None,
-        beat_fn=None,
-        log=print,
-    ):
+        beat_fn: Callable[[], Any] | None = None,
+        log: Callable[[str], Any] = print,
+    ) -> None:
         self.lease_id = str(lease_id or "").strip()
         self.repo = repo
         self.cfg = cfg
@@ -398,7 +398,7 @@ def _run(cmd: list[str], *, cwd: Path, env: dict[str, str] | None = None, timeou
         return 127, "", str(exc)
 
 
-def sync_upstream_main(repo: Path, *, log=print) -> bool:
+def sync_upstream_main(repo: Path, *, log: Callable[[str], Any] = print) -> bool:
     """Ensure `vendor/Agents4Bio` is clean and fast-forwarded to `upstream/main`."""
     _run(["git", "checkout", "-f", "main"], cwd=repo)
     _run(["git", "reset", "--hard", "HEAD"], cwd=repo)
@@ -447,7 +447,7 @@ def lease_from_desk(
     cfg: dict[str, Any],
     *,
     seen_pmcids: set[str],
-    log=print,
+    log: Callable[[str], Any] = print,
 ) -> dict[str, Any] | None:
     """Request the next task via `a4b next`. Handles find-papers JSON fallback cleanly."""
     a4b_bin = str(a4b_env.resolve_a4b_bin(cfg))
@@ -641,7 +641,7 @@ def beat_and_release_lease(
     repo: Path,
     cfg: dict[str, Any],
     *,
-    log=print,
+    log: Callable[[str], Any] = print,
 ) -> bool:
     if not lease_id:
         return True
@@ -671,7 +671,7 @@ def release_lease(
     repo: Path,
     cfg: dict[str, Any],
     *,
-    log=print,
+    log: Callable[[str], Any] = print,
 ) -> bool:
     if not lease_id:
         return True
@@ -766,7 +766,7 @@ def pick_local_eligible_target(
     *,
     uid: int = 0,
     check_open_prs: bool = False,
-    log=print,
+    log: Callable[[str], Any] = print,
 ) -> dict[str, Any] | None:
     """Select an eligible merged paper on `main` following review.md / rerun.md eligibility rules."""
     papers_root = repo / "papers"
@@ -943,7 +943,7 @@ def _commit_push_open_pr(
     last_pr_ts: float,
     pr_spacing_s: int,
     stop_file: Path,
-    log=print,
+    log: Callable[[str], Any] = print,
 ) -> tuple[bool, str, str, float]:
     """Stage, whitelist-verify, commit, space PRs, re-check freshness, push branch, and open PR."""
     rc, _, err = _run(["git", "add", add_path], cwd=repo)
@@ -1031,7 +1031,7 @@ def run_loop(
     stop_file: Path = STOP_FILE,
     status_file: Path = STATUS_FILE,
     lock_file: Path | None = None,
-    log=print,
+    log: Callable[[str], Any] = print,
 ) -> dict[str, Any]:
     """Run the autonomous split-model loop until stop_file, budget, max_units, or circuit breaker."""
     import run_a4b  # local import avoids circular import at module load

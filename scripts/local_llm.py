@@ -25,7 +25,7 @@ import signal
 import subprocess
 import sys
 import time
-from typing import Any
+from typing import Any, Callable
 import urllib.error
 import urllib.parse
 import urllib.request
@@ -64,7 +64,7 @@ _CTX_LIMIT_RE = re.compile(r"(?:exceeds?|maximum|max|limit|context)[^0-9]{0,25}(
 
 
 class LocalServerError(Exception):
-    def __init__(self, message: str, status: int = 0, body: str = ""):
+    def __init__(self, message: str, status: int = 0, body: str = "") -> None:
         super().__init__(message)
         self.status = status
         self.body = body
@@ -73,7 +73,7 @@ class LocalServerError(Exception):
 class AmbiguousModel(LocalServerError):
     """Raised when multiple LLM models are loaded and no explicit model name is configured."""
 
-    def __init__(self, candidates: list[str]):
+    def __init__(self, candidates: list[str]) -> None:
         super().__init__("multiple chat models are loaded: " + ", ".join(candidates))
         self.candidates = list(candidates)
 
@@ -491,7 +491,7 @@ class ManagedServer:
     `ProcessType` to `Standard`.
     """
 
-    def __init__(self, argv: list[str], log_path: str):
+    def __init__(self, argv: list[str], log_path: str) -> None:
         self.argv = list(argv)
         self.log_path = log_path
         self.proc: subprocess.Popen[bytes] | None = None
@@ -549,7 +549,7 @@ def ensure_server(
     log_path: str,
     *,
     allow_launch: bool = True,
-    log=print,
+    log: Callable[[str], Any] = print,
     home: str = "",
 ) -> ManagedServer | None:
     """Ensure the local server responds at `base_url`; launch headlessly (no GUI app) if down.
@@ -594,7 +594,7 @@ def ensure_server(
 class CaffeinateGuard:
     """Keep macOS awake during unattended local-model runs (`caffeinate -i -s -w <pid>`)."""
 
-    def __init__(self, enabled: bool = True):
+    def __init__(self, enabled: bool = True) -> None:
         self.enabled = enabled and sys.platform == "darwin" and bool(shutil.which("caffeinate"))
         self.proc: subprocess.Popen[bytes] | None = None
 

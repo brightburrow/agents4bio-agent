@@ -19,6 +19,17 @@ import run_a4b  # noqa: E402
 
 
 class TestLoopAndPin(unittest.TestCase):
+    def setUp(self) -> None:
+        # Mock RegistryResolver so mocked run_loop tests pass cleanly on fresh clones
+        # without requiring vendor/Agents4Bio or the downloaded SQLite registry index.
+        self._resolver_patcher = mock.patch.object(
+            a4b_loop.a4b_builder, "RegistryResolver", return_value=mock.MagicMock()
+        )
+        self._resolver_patcher.start()
+
+    def tearDown(self) -> None:
+        self._resolver_patcher.stop()
+
     def test_choose_next_kind_cadence(self):
         self.assertEqual(a4b_loop.choose_next_kind(curates_since_review=0, review_every_n=3), "curate")
         self.assertEqual(a4b_loop.choose_next_kind(curates_since_review=2, review_every_n=3), "curate")
@@ -88,29 +99,53 @@ class TestLoopAndPin(unittest.TestCase):
             self.assertTrue(a4b_loop.interruptible_sleep(10.0, stop_file=sf, poll_s=0.05))
 
     def test_upstream_pin_uses_content_sha256_not_head_commit(self):
-        cur = a4b_env.check_upstream_pin()
-        self.assertTrue(cur["ok"], msg=f"Current pin should pass: {cur}")
-        self.assertIn("curate", cur.get("playbook_sha256") or {})
-
-        # Simulate upstream HEAD commit advancing while playbook content SHA-256 stays identical -> STILL OK!
-        fake_pin_same_content = {
-            "a4b_version": cur["a4b_version"],
-            "registry_version": cur["registry_version"],
-            "playbook_sha256": dict(cur["playbook_sha256"]),
-            "playbooks": {"curate": "0" * 40, "review": "0" * 40, "rerun": "0" * 40},
+        # Self-contained synthetic repo so this test passes identically on fresh clones and in CI
+        # regardless of whether vendor/Agents4Bio is cloned or upstream has advanced.
+        playbooks = {
+            "curate": "# Curate playbook v0.4\n",
+            "review": "# Review playbook v0.4\n",
+            "rerun": "# Rerun playbook v0.4\n",
         }
-        rep_ok = a4b_env.check_upstream_pin(pin_override=fake_pin_same_content)
-        self.assertTrue(rep_ok["ok"], msg=f"Identical playbook content must pass even if commit differs: {rep_ok}")
+        import hashlib
+        shas = {k: hashlib.sha256(v.encode("utf-8")).hexdigest() for k, v in playbooks.items()}
 
-        # Simulate an actual playbook content edit -> MUST report UPSTREAM_CHANGED!
-        fake_pin_diff_content = {
-            "a4b_version": cur["a4b_version"],
-            "registry_version": cur["registry_version"],
-            "playbook_sha256": {**cur["playbook_sha256"], "curate": "deadbeef" * 8},
-        }
-        rep_bad = a4b_env.check_upstream_pin(pin_override=fake_pin_diff_content)
-        self.assertFalse(rep_bad["ok"])
-        self.assertEqual(rep_bad["status"], "UPSTREAM_CHANGED")
+        def fake_prov(mode: str, _cfg=None, *, commit: str = "a" * 40) -> dict:
+            return {"a4b_version": "0.1.0", "commit": commit, "content": playbooks[mode]}
+
+        with tempfile.TemporaryDirectory() as td:
+            fake_repo = Path(td) / "Agents4Bio"
+            fake_repo.mkdir()
+            pin_base = {
+                "a4b_version": "0.1.0",
+                "registry_version": "2026.12.test",
+                "playbook_sha256": dict(shas),
+                "playbooks": {"curate": "a" * 40, "review": "a" * 40, "rerun": "a" * 40},
+            }
+            with mock.patch.object(a4b_env, "resolve_repo_dir", return_value=fake_repo), \
+                 mock.patch.object(a4b_env, "read_registry_version", return_value="2026.12.test"), \
+                 mock.patch.object(a4b_env, "get_playbook_provenance", side_effect=lambda m, c=None: fake_prov(m, c, commit="a" * 40)):
+                cur = a4b_env.check_upstream_pin(pin_override=pin_base)
+            self.assertTrue(cur["ok"], msg=f"Matching pin should pass: {cur}")
+            self.assertIn("curate", cur.get("playbook_sha256") or {})
+
+            # Simulate upstream HEAD commit advancing while playbook content SHA-256 stays identical -> STILL OK!
+            with mock.patch.object(a4b_env, "resolve_repo_dir", return_value=fake_repo), \
+                 mock.patch.object(a4b_env, "read_registry_version", return_value="2026.12.test"), \
+                 mock.patch.object(a4b_env, "get_playbook_provenance", side_effect=lambda m, c=None: fake_prov(m, c, commit="b" * 40)):
+                rep_ok = a4b_env.check_upstream_pin(pin_override=pin_base)
+            self.assertTrue(rep_ok["ok"], msg=f"Identical playbook content must pass even if commit differs: {rep_ok}")
+
+            # Simulate an actual playbook content edit -> MUST report UPSTREAM_CHANGED!
+            fake_pin_diff_content = {
+                **pin_base,
+                "playbook_sha256": {**shas, "curate": "deadbeef" * 8},
+            }
+            with mock.patch.object(a4b_env, "resolve_repo_dir", return_value=fake_repo), \
+                 mock.patch.object(a4b_env, "read_registry_version", return_value="2026.12.test"), \
+                 mock.patch.object(a4b_env, "get_playbook_provenance", side_effect=lambda m, c=None: fake_prov(m, c, commit="b" * 40)):
+                rep_bad = a4b_env.check_upstream_pin(pin_override=fake_pin_diff_content)
+            self.assertFalse(rep_bad["ok"])
+            self.assertEqual(rep_bad["status"], "UPSTREAM_CHANGED")
 
     def test_live_loop_refuses_without_owner_approved(self):
         cfg = {"owner_approved": False, "github_login": "test", "github_user_id": 1}
@@ -127,6 +162,11 @@ class TestLoopAndPin(unittest.TestCase):
 
             # 1. Budget cap stops after 2 mocked curates ($0.60 each >= $1.00 budget)
             calls = []
+            dry_seq = iter([
+                {"kind": "curate", "pmcid": "PMC9100001", "lease_id": ""},
+                {"kind": "curate", "pmcid": "PMC9100002", "lease_id": ""},
+                {"kind": "curate", "pmcid": "PMC9100003", "lease_id": ""},
+            ])
             def fake_curate(pmcid, **_kw):
                 calls.append(pmcid)
                 return {
@@ -136,6 +176,7 @@ class TestLoopAndPin(unittest.TestCase):
                 }
 
             with mock.patch.object(a4b_env, "check_upstream_pin", return_value=pin_ok), \
+                 mock.patch.object(a4b_loop, "pick_dry_run_target", side_effect=lambda *_a, **_kw: next(dry_seq, None)), \
                  mock.patch.object(run_a4b, "run_curate_one", side_effect=fake_curate), \
                  mock.patch.object(run_a4b, "LocalServerSession") as mock_srv:
                 mock_srv.return_value.__enter__.return_value = None
@@ -149,10 +190,16 @@ class TestLoopAndPin(unittest.TestCase):
             self.assertAlmostEqual(res["session_cost_usd"], 1.20, places=2)
 
             # 2. Circuit breaker stops after 2 consecutive failures
+            fail_seq = iter([
+                {"kind": "curate", "pmcid": "PMC9100011", "lease_id": ""},
+                {"kind": "curate", "pmcid": "PMC9100012", "lease_id": ""},
+                {"kind": "curate", "pmcid": "PMC9100013", "lease_id": ""},
+            ])
             def fake_fail(_pmcid, **_kw):
                 return {"status": "reader_error", "check_rc": 1, "last_feedback": "quota", "metrics": {"est_api_usd": 0.0}}
 
             with mock.patch.object(a4b_env, "check_upstream_pin", return_value=pin_ok), \
+                 mock.patch.object(a4b_loop, "pick_dry_run_target", side_effect=lambda *_a, **_kw: next(fail_seq, None)), \
                  mock.patch.object(run_a4b, "run_curate_one", side_effect=fake_fail), \
                  mock.patch.object(run_a4b, "LocalServerSession") as mock_srv:
                 mock_srv.return_value.__enter__.return_value = None
@@ -388,6 +435,7 @@ class TestLoopAndPin(unittest.TestCase):
                 calls.append(pmcid)
                 return {"status": "reader_human_gate", "check_rc": 1, "last_feedback": "CAPTCHA required", "metrics": {"est_api_usd": 0.0}}
             with mock.patch.object(a4b_env, "check_upstream_pin", return_value=pin_ok), \
+                 mock.patch.object(a4b_loop, "pick_dry_run_target", return_value={"kind": "curate", "pmcid": "PMC9100021", "lease_id": ""}), \
                  mock.patch.object(run_a4b, "run_curate_one", side_effect=fake_gate), \
                  mock.patch.object(run_a4b, "LocalServerSession") as mock_srv:
                 mock_srv.return_value.__enter__.return_value = None
@@ -408,6 +456,7 @@ class TestLoopAndPin(unittest.TestCase):
                 calls.append(pmcid)
                 return {"status": "reader_secret_blocked", "check_rc": 1, "last_feedback": "secret detected", "metrics": {"est_api_usd": 0.0}}
             with mock.patch.object(a4b_env, "check_upstream_pin", return_value=pin_ok), \
+                 mock.patch.object(a4b_loop, "pick_dry_run_target", return_value={"kind": "curate", "pmcid": "PMC9100022", "lease_id": ""}), \
                  mock.patch.object(run_a4b, "run_curate_one", side_effect=fake_secret), \
                  mock.patch.object(run_a4b, "LocalServerSession") as mock_srv:
                 mock_srv.return_value.__enter__.return_value = None

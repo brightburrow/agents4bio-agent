@@ -1,0 +1,22 @@
+[build-system]
+requires = ["setuptools>=61.0"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "agents4bio-agent"
+version = "0.2.0"
+description = "Token-efficient, model-agnostic curation framework, deterministic Format 0.4 compiler, headless LM Studio runner, and offline A/B benchmark suite for Agents for Biology."
+readme = "README.md"
+license = { file = "LICENSE" }
+requires-python = ">=3.10"
+authors = [
+  { name = "Bright Burrow Labs" },
+]
+keywords = ["biomedical-ai", "agent-harness", "evaluation", "knowledge-graph", "agents4bio"]
+dependencies = [
+  "pyyaml>=6.0",
+]
+
+[project.urls]
+Homepage = "https://brightburrowlabs.com"
+Repository = "https://github.com/brightburrow/agents4bio-agent"

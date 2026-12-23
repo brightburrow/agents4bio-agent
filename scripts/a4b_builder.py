@@ -381,7 +381,7 @@ def dump_yaml_no_aliases(doc: Any) -> str:
 class RegistryResolver:
     """Fast, high-precision, in-process ontology resolver backed by a4b's cached SQLite Registry."""
 
-    def __init__(self, repo_dir: Path | None = None):
+    def __init__(self, repo_dir: Path | None = None) -> None:
         a4b_env.ensure_a4b_importable()
         from a4b.registry import Registry
         from a4b.schema_v02 import has_gene_table, id_pattern
