@@ -369,6 +369,7 @@ class TestRunnersAndBenchmark(unittest.TestCase):
             cfg={"gemini_handoff": {"cli_path": "/fake/cli", "close_tab_on_close": True}},
             session_key="agents4bio:curate:PMC9999555",
         )
+        reader.handoff_cfg["cli_path"] = "/fake/cli"
         reader.handoff_tab_id = "TAB42"
         with mock.patch.object(gemini_handoff_cli, "invoke_gemini_handoff", return_value=("HUMAN_GATE", "CAPTCHA", {}, {"tab_id": "TAB42"})), \
              mock.patch.object(gemini_handoff_cli, "cleanup_session") as mock_clean:
